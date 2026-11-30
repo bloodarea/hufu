@@ -37,38 +37,21 @@ Hufu centralizes upstream platform credentials (PAT, Refresh Token, Registry Tok
 
 ```
 hufu/
-├── cmd/                    # CLI entrypoints (server, client)
-│   ├── hufu-server/
-│   └── hufu-client/
-├── internal/               # Private application code
-│   ├── server/             # Server-side business logic
-│   │   ├── auth/           # Device authentication & session
-│   │   ├── credential/     # Upstream credential storage & lifecycle
-│   │   ├── policy/         # Permission evaluation engine
-│   │   ├── proxy/          # Streaming credential proxy
-│   │   ├── audit/          # Access logging
-│   │   └── web/            # Admin console (API + embedded SPA)
-│   ├── client/             # Client-side logic
-│   │   ├── device/         # Device identity & enrollment
-│   │   ├── helper/         # Git credential helper, npm proxy, etc.
-│   │   └── session/        # Server communication & token refresh
-│   └── shared/             # Code shared between server & client
-│       ├── protocol/       # Wire protocol definitions
-│       ├── crypto/         # Cryptographic primitives
-│       └── model/          # Shared domain types
-├── pkg/                    # Public library code (if any)
+├── AGENTS.md               # Red-line rules for AI agents (must-do / must-not-do)
+├── skills/                 # Business-knowledge skills (derived during dev with approval)
 ├── api/                    # API definitions (OpenAPI / protobuf)
 ├── web/                    # Frontend source for admin console
 ├── deploy/                 # Deployment configs (Docker, systemd)
 ├── scripts/                # Build, test, release scripts
 ├── tools/                  # Dev tooling (linters, generators)
-├── docs/                   # Public documentation
-│   └── internal/           # Internal design docs & requirements
-├── agent-skill/            # Distributable Agent Skill package
-├── .gemini/                # AI agent context (agents.md, skills/)
-├── go.mod
-├── go.sum
-├── LICENSE
+├── docs/                   # Public documentation (implemented features only)
+│   └── internal/           # Internal / WIP / blocked dev docs (gitignored)
+├── references/             # Reference implementation repositories (gitignored)
+├── agent-skill/            # Distributable Agent Skill package for Hufu CLI
+├── cmd/                    # (Planned) CLI entrypoints (hufu-server, hufu-client)
+├── internal/               # (Planned) Private server, client, and shared code
+├── pkg/                    # (Planned) Public library code (if any)
+├── go.mod / go.sum         # (Planned) Go module manifests
 ├── README.md
 └── README_ZH.md
 ```

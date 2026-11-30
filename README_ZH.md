@@ -39,26 +39,21 @@ Hufu 将上游平台的长效凭据集中保管在自托管服务端，让经过
 
 ```
 hufu/
-├── cmd/                    # CLI 入口（服务端、客户端）
-│   ├── hufu-server/
-│   └── hufu-client/
-├── internal/               # 内部应用代码
-│   ├── server/             # 服务端业务逻辑
-│   ├── client/             # 客户端逻辑
-│   └── shared/             # 服务端与客户端共享代码
-├── pkg/                    # 公共库代码
+├── AGENTS.md               # AI Agent 红线纪律（必须做 / 绝对不能做）
+├── skills/                 # 业务知识沉淀（开发踩坑后经授权逐步创建）
 ├── api/                    # API 定义（OpenAPI / protobuf）
 ├── web/                    # 管理控制台前端源码
 ├── deploy/                 # 部署配置（Docker、systemd）
 ├── scripts/                # 构建、测试、发布脚本
 ├── tools/                  # 开发工具（lint、codegen）
-├── docs/                   # 公开文档
-│   └── internal/           # 内部设计文档与需求
-├── agent-skill/            # 可分发的 Agent Skill 包
-├── .gemini/                # AI Agent 上下文（agents.md、skills/）
-├── go.mod
-├── go.sum
-├── LICENSE
+├── docs/                   # 公开文档（仅放已实现功能说明）
+│   └── internal/           # 内部 / 未实现 / 阻塞中过程文档（已 gitignore）
+├── references/             # 参考实现代码仓库（已 gitignore）
+├── agent-skill/            # 可分发的 Hufu CLI Agent Skill 包
+├── cmd/                    # （规划中）CLI 入口（hufu-server、hufu-client）
+├── internal/               # （规划中）服务端、客户端与共享内部代码
+├── pkg/                    # （规划中）公共库代码
+├── go.mod / go.sum         # （规划中）Go 模块清单
 ├── README.md
 └── README_ZH.md
 ```
