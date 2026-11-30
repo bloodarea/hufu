@@ -39,6 +39,10 @@ coverage.out
 coverage.html
 *.test
 
+# Internal & reference (not for public repo)
+docs/internal/
+references/
+
 # Temporary
 tmp/
 *.tmp
