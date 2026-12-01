@@ -1,0 +1,148 @@
+=== RUN   TestAdminCertificateP256PersistsAcrossStarts
+    admin_certificate_test.go:83: hufud ready: SPKI=sha256:274a326004582f001b0afc49f6ec5bbeda75ef23aed0578be31e494cb7cd1c86 admin_spki=sha256:274a326004582f001b0afc49f6ec5bbeda75ef23aed0578be31e494cb7cd1c86 tunnel_spki=sha256:657554e4035c6e54d1ec98e6fe7b36f54e07ec57f80c56033868a97813b5dc09 admin=https://127.0.0.1:54017 tunnel=127.0.0.1:54018
+    admin_certificate_test.go:83: hufud ready: SPKI=sha256:274a326004582f001b0afc49f6ec5bbeda75ef23aed0578be31e494cb7cd1c86 admin_spki=sha256:274a326004582f001b0afc49f6ec5bbeda75ef23aed0578be31e494cb7cd1c86 tunnel_spki=sha256:657554e4035c6e54d1ec98e6fe7b36f54e07ec57f80c56033868a97813b5dc09 admin=https://127.0.0.1:54019 tunnel=127.0.0.1:54020
+    admin_certificate_test.go:85: PASS: protected owner-only Windows DACL; exactly one current-user full-access ACE, no inherited ACEs
+--- PASS: TestAdminCertificateP256PersistsAcrossStarts (0.03s)
+=== RUN   TestAdminCertificateCorruptionDoesNotRotatePin
+--- PASS: TestAdminCertificateCorruptionDoesNotRotatePin (0.00s)
+=== RUN   TestAdminCertificateDoesNotOverwriteExistingFile
+--- PASS: TestAdminCertificateDoesNotOverwriteExistingFile (0.00s)
+=== RUN   TestAdminCertificateRejectsInsecureWindowsDACL
+--- PASS: TestAdminCertificateRejectsInsecureWindowsDACL (0.00s)
+=== RUN   TestRealCLIBindApproveAndProxy
+    cli_e2e_test.go:92: COMMAND: go build -tags nogui -o C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufud.exe ./cmd/hufud
+    cli_e2e_test.go:92: OUTPUT:
+        EXIT: 0
+    cli_e2e_test.go:93: COMMAND: go build -o C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufu.exe ./cmd/hufu
+    cli_e2e_test.go:93: OUTPUT:
+        EXIT: 0
+    cli_e2e_test.go:95: ENVIRONMENT: HUFU_KEK=<random 32B base64>; HUFU_IDENTITY_FILE=<temporary encrypted file>; HUFU_IDENTITY_PASSPHRASE=<random, not logged>
+    cli_e2e_test.go:96: COMMAND: C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufud.exe serve --web --data-dir C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\server --admin-listen 127.0.0.1:0 --tunnel-listen 127.0.0.1:0
+    cli_e2e_test.go:125: OUTPUT:
+        2026/12/01 09:32:00 SECURITY WARNING: HUFU_KEK environment-variable KEK source is enabled; use only for development/CI.
+        2026/12/01 09:32:00 hufud ready: SPKI=sha256:71c8c85f5c34995709d17726e54d2a231d8662380b22f32dd98190730fd2f21e admin_spki=sha256:71c8c85f5c34995709d17726e54d2a231d8662380b22f32dd98190730fd2f21e tunnel_spki=sha256:0e9af488d0671a698a2c488bc7e7c00ea76280d37725617d093633ba1c0a707b admin=https://127.0.0.1:54029 tunnel=127.0.0.1:54030
+        EXIT: running (ready)
+    cli_e2e_test.go:128: COMMAND: C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufu.exe --data-dir C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\client --server 127.0.0.1:54030 trust add --server 127.0.0.1:54030 --pin sha256:0e9af488d0671a698a2c488bc7e7c00ea76280d37725617d093633ba1c0a707b --json
+    cli_e2e_test.go:128: OUTPUT:
+        {"trusted":true}
+        EXIT: 0
+    cli_e2e_test.go:129: COMMAND: C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufu.exe --data-dir C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\client --server 127.0.0.1:54030 bind --json
+    cli_e2e_test.go:129: OUTPUT:
+        {"code":"32459930","status":"pending","instruction":"请在服务端执行 hufud admin device approve"}
+        EXIT: 0
+    cli_e2e_test.go:169: COMMAND: C4 Ping using same OS-secure hufu-client identity, server=127.0.0.1:54030
+    cli_e2e_test.go:169: OUTPUT: error="UNAUTHENTICATED" payload=null
+        EXIT: 0
+    cli_e2e_test.go:181: COMMAND: SQL SELECT status,length(code_hash) FROM device_bind_requests WHERE fingerprint=<same device>
+        OUTPUT: status=pending code_hash_bytes=32 no_plaintext_code=true
+        EXIT: 0
+    cli_e2e_test.go:185: ADMIN ENVIRONMENT: HUFU_DATA_DIR=C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\server HUFU_DATABASE_PATH=C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\server\hufu.db
+    cli_e2e_test.go:186: COMMAND: C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufud.exe admin device list
+    cli_e2e_test.go:186: OUTPUT:
+        2026/12/01 09:32:01 SECURITY WARNING: HUFU_KEK environment-variable KEK source is enabled; use only for development/CI.
+        ID                                    FINGERPRINT                                                              HOSTNAME         OS/ARCH        SOURCE IP  EXPIRES AT
+        14b9a223-8734-4dd2-95a3-7446553f83f4  sha256:71aebe9883667ddd3a8b28633dd42fa762d899d07860e42844e4991639d6ce2e  DESKTOP-66E99MA  windows/amd64  127.0.0.1  2026-12-01T01:37:00Z
+        EXIT: 0
+    cli_e2e_test.go:187: COMMAND: C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufud.exe admin device approve 32459930
+    cli_e2e_test.go:187: OUTPUT:
+        2026/12/01 09:32:01 SECURITY WARNING: HUFU_KEK environment-variable KEK source is enabled; use only for development/CI.
+        approved active device d306b630-653f-4da5-b24f-a5c052f94dbe
+        EXIT: 0
+    cli_e2e_test.go:196: COMMAND: SQL SELECT id,status FROM devices WHERE fingerprint=<same device>; SELECT COUNT(*) FROM policies WHERE device_id=<same device>
+        OUTPUT: device_id=d306b630-653f-4da5-b24f-a5c052f94dbe status=active policies=0
+        EXIT: 0
+    cli_e2e_test.go:200: COMMAND: C4 Ping using same OS-secure hufu-client identity, server=127.0.0.1:54030
+    cli_e2e_test.go:200: OUTPUT: error="" payload={}
+        EXIT: 0
+    cli_e2e_test.go:201: COMMAND: C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufu.exe --data-dir C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\client --server 127.0.0.1:54030 status --connect --json
+    cli_e2e_test.go:201: OUTPUT:
+        {
+          "server": "127.0.0.1:54030",
+          "trusted": true,
+          "connection": "connected",
+          "identity": "present",
+          "fingerprint": "sha256:71aebe9883667ddd3a8b28633dd42fa762d899d07860e42844e4991639d6ce2e",
+          "secure_store": "OS keyring (no plaintext fallback)",
+          "bind_flow": "device_flow",
+          "trusted_pins": {
+            "127.0.0.1:54030": {
+              "primary": "sha256:0e9af488d0671a698a2c488bc7e7c00ea76280d37725617d093633ba1c0a707b"
+            }
+          }
+        }
+        EXIT: 0
+    cli_e2e_test.go:221: COMMAND: C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufu.exe --data-dir C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\client --server 127.0.0.1:54030 exec --provider cli-npm --scope @ctldisp -- npm view @ctldisp/pkg version --fetch-retries=0 --fetch-timeout=10000 --cache C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\npm-cache
+    cli_e2e_test.go:221: OUTPUT:
+        1.0.0
+        EXIT: 0
+    cli_e2e_test.go:225: PROXY EVIDENCE: npm upstream_requests=1 via registered server origin and C4 Proxy Stream
+    cli_e2e_test.go:228: COMMAND: git init --bare C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\demo.git
+    cli_e2e_test.go:228: OUTPUT:
+        hint: Using 'master' as the name for the initial branch. This default branch name
+        hint: will change to "main" in Git 3.0. To configure the initial branch name
+        hint: to use in all of your new repositories, which will suppress this warning,
+        hint: call:
+        hint:
+        hint: 	git config --global init.defaultBranch <name>
+        hint:
+        hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+        hint: 'development'. The just-created branch can be renamed via this command:
+        hint:
+        hint: 	git branch -m <name>
+        hint:
+        hint: Disable this message with "git config set advice.defaultBranchName false"
+        Initialized empty Git repository in C:/Users/Administrator/AppData/Local/Temp/TestRealCLIBindApproveAndProxy4236146572/001/demo.git/
+        EXIT: 0
+    cli_e2e_test.go:243: COMMAND: C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\hufu.exe --data-dir C:\Users\ADMINI~1\AppData\Local\Temp\TestRealCLIBindApproveAndProxy4236146572\001\client --server 127.0.0.1:54030 exec --provider cli-git --upstream https://hufu-e2e.invalid/ -- git ls-remote https://hufu-e2e.invalid/acme/demo.git
+    cli_e2e_test.go:243: OUTPUT:
+        EXIT: 0
+    cli_e2e_test.go:247: PROXY EVIDENCE: git upstream_requests=2 via registered server origin and C4 Proxy Stream
+    cli_e2e_test.go:248: RESULT: real binary bind/approve active; same identity Ping rejected before approval and successful after; npm+git proxy verified
+    cli_e2e_test.go:110: CLEANUP: terminate temporary hufud; exit=1 (expected forced test cleanup), wait=exit status 1
+--- PASS: TestRealCLIBindApproveAndProxy (3.94s)
+=== RUN   TestVerifyDeviceFromDBRejectsInvalidAndReadsLiveState
+=== RUN   TestVerifyDeviceFromDBRejectsInvalidAndReadsLiveState/absent
+=== RUN   TestVerifyDeviceFromDBRejectsInvalidAndReadsLiveState/empty
+=== RUN   TestVerifyDeviceFromDBRejectsInvalidAndReadsLiveState/malformed
+--- PASS: TestVerifyDeviceFromDBRejectsInvalidAndReadsLiveState (0.02s)
+    --- PASS: TestVerifyDeviceFromDBRejectsInvalidAndReadsLiveState/absent (0.00s)
+    --- PASS: TestVerifyDeviceFromDBRejectsInvalidAndReadsLiveState/empty (0.00s)
+    --- PASS: TestVerifyDeviceFromDBRejectsInvalidAndReadsLiveState/malformed (0.00s)
+=== RUN   TestRuntimeTunnelEnrollmentStatesAndBind
+    device_verification_test.go:235: enrollment: before=UNAUTHENTICATED after=Ping-success device=826c551c-470f-409f-a416-6c2f0840a943 code_hash_bytes=32
+    device_verification_test.go:252: paused: rejected before application response
+    device_verification_test.go:252: revoked: rejected before application response
+    device_verification_test.go:252: expired: rejected before application response
+--- PASS: TestRuntimeTunnelEnrollmentStatesAndBind (0.05s)
+=== RUN   TestChunkedBodyHasBoundedHeadersAndStreamingBuffers
+=== RUN   TestChunkedBodyHasBoundedHeadersAndStreamingBuffers/invalid_CRLF
+=== RUN   TestChunkedBodyHasBoundedHeadersAndStreamingBuffers/oversized_header
+=== NAME  TestChunkedBodyHasBoundedHeadersAndStreamingBuffers
+    device_verification_test.go:309: streamed 8388608 bytes with maximum transfer buffer 32768 bytes
+--- PASS: TestChunkedBodyHasBoundedHeadersAndStreamingBuffers (0.00s)
+    --- PASS: TestChunkedBodyHasBoundedHeadersAndStreamingBuffers/invalid_CRLF (0.00s)
+    --- PASS: TestChunkedBodyHasBoundedHeadersAndStreamingBuffers/oversized_header (0.00s)
+=== RUN   TestRuntimeProxyOverTunnelFramingAndDeny
+=== RUN   TestRuntimeProxyOverTunnelFramingAndDeny/content-length
+=== RUN   TestRuntimeProxyOverTunnelFramingAndDeny/chunked
+=== RUN   TestRuntimeProxyOverTunnelFramingAndDeny/empty
+=== RUN   TestRuntimeProxyOverTunnelFramingAndDeny/deny
+--- PASS: TestRuntimeProxyOverTunnelFramingAndDeny (0.03s)
+    --- PASS: TestRuntimeProxyOverTunnelFramingAndDeny/content-length (0.00s)
+    --- PASS: TestRuntimeProxyOverTunnelFramingAndDeny/chunked (0.00s)
+    --- PASS: TestRuntimeProxyOverTunnelFramingAndDeny/empty (0.00s)
+    --- PASS: TestRuntimeProxyOverTunnelFramingAndDeny/deny (0.00s)
+=== RUN   TestKillSwitchAuditsCancelsFlowsAndLeavesAdminWorkerAvailable
+    kill_switch_test.go:133: managed flow interrupted after 0s (limit <1s)
+--- PASS: TestKillSwitchAuditsCancelsFlowsAndLeavesAdminWorkerAvailable (0.03s)
+=== RUN   TestKillSwitchAuditFailureRollsBackHighRiskWrite
+    kill_switch_test.go:202: audit sink failure returned 503; global_kill_switch remains absent after transaction rollback
+--- PASS: TestKillSwitchAuditFailureRollsBackHighRiskWrite (0.02s)
+=== RUN   TestStartServesCSRFAndEmbeddedIndexThenShutsDown
+--- PASS: TestStartServesCSRFAndEmbeddedIndexThenShutsDown (0.07s)
+=== RUN   TestOpenFailsWithExplicitIdentityStorageGuidance
+--- PASS: TestOpenFailsWithExplicitIdentityStorageGuidance (0.02s)
+=== RUN   TestKillSwitchReadFailsClosedOnInvalidValue
+--- PASS: TestKillSwitchReadFailsClosedOnInvalidValue (0.02s)
+PASS
+ok  	github.com/bloodarea/hufu/internal/runtime	5.310s

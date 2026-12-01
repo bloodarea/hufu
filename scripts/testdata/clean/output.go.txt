@@ -1,0 +1,17 @@
+// Synthetic gate fixture; all output values are fixed redaction markers.
+package fixture
+
+import (
+	"fmt"
+	"log"
+	"log/slog"
+)
+
+func SafeOutput() {
+	redacted := "[REDACTED]"
+	path := "public/resource"
+	log.Print(redacted)
+	slog.Info("token omitted", "value", redacted)
+	fmt.Println(path)
+	fmt.Println("io.ReadAll is forbidden in the proxy")
+}

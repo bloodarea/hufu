@@ -2,74 +2,110 @@
 
 [English](README.md) | 中文文档
 
-> **「合符验真，见符不见玺」**
+> **合符验真，见符不见玺**
 
-面向个人开发者和小型团队的轻量级跨平台凭据管理与代理网关。
+Hufu 是面向个人开发者和小型团队的自托管凭据网关。上游长效凭据留在服务端，经过审批的独立设备按明确的资源与操作策略访问受管 npm 包和 Git 仓库。
 
-> **项目状态：** 需求梳理与架构设计阶段，尚无可运行代码。
+> **项目状态：v0.1 已可运行。** 已交付 `hufud` 服务端、Windows 桌面壳、`hufu` CLI 与共享管理控制台。Windows 已完成实机验证；无头构建已通过 Windows、Linux、macOS 交叉编译，交叉编译不等于各平台实机验证。首次控制台登录需要预置包含密码哈希及加密 TOTP 种子的 Admin 账号，详见[预置要求](docs/quickstart.md#4-admin-首账号使用前提)。
 
-## 项目简介
+## 已提供的能力
 
-开发者在 Windows、Linux、macOS 及容器等多台设备上使用 Git、npm、代码托管平台和云服务时，往往需要分别配置 PAT、Refresh Token、Registry Token 等凭据。长效凭据散落各地，容易带来泄漏风险，也难以统一轮换和撤销。
+- **设备身份与接入**：Ed25519 身份、OS keyring、挑战签名、8 位限时 Device Flow 短码与人工审批。安全存储不可用时明确拒绝，绝不静默退化为明文文件。
+- **最小权限与默认拒绝**：设备审批与资源授权独立；npm install/publish、Git pull/push 分别显式授权。
+- **三种上游适配**：npm Scope 代理（`registry`）、generic Git PAT 代理（`genericgit`）、GitHub App 单仓库短票直连（`githubapp`）。
+- **传输与静态保护**：TLS 1.3 Admin HTTPS、mTLS + ALPN `hufu/1` 业务隧道、yamux Control/Proxy 双平面、带外 SPKI 固定及 Provider 逐行 DEK/KEK 信封加密。
+- **客户端与 Agent**：`trust add`、`bind`、`exec`、`git-helper`、`status` 和可分发的 [Agent Skill](agent-skill/README.md)。`trust add`、`bind`、`status` 支持 JSON 输出。
+- **管理与运维**：五视图明暗控制台、CSRF、高危操作密码复核、凭据只写不回显、append-only 审计、SSE 实时事件、设备撤销与全局紧急熔断。
 
-Hufu 将上游平台的长效凭据集中保管在自托管服务端，为经过审批的设备提供受控、可审计的访问授权——客户端设备全程不接触上游长效密钥原文。
+## 快速上手
 
-## 核心能力
+以下使用 Windows PowerShell，从仓库根目录执行。准备 Go 1.27.3，按业务需要安装 Git/npm；Windows 桌面模式另需 WebView2 Runtime。
 
-- **长效凭据集中托管** — 上游长效密钥仅保存在服务端，客户端无法查看或导出。
-- **独立设备身份与生命周期** — 每台设备拥有独立身份，需经管理员审批后接入，可随时单独暂停或撤销。
-- **最小权限与默认拒绝** — 权限精确到设备、平台、资源（仓库、包作用域等）及操作类型（`read`、`write`、`publish`）。
-- **三种访问模式**
-  - **短期授权 + 数据直连** — 适用于 GitHub App 等支持细粒度短期 Token 的平台，大流量数据直接走客户端与上游之间。
-  - **服务端凭据代理** — 适用于 PAT 类平台，流式转发请求与响应，避免内存膨胀；公有资源保持直连。
-  - **动态短期凭据** — 配合 HashiCorp Vault / OpenBao 按需申请数据库、云平台及 SSH 临时凭据，使用后自动回收。
-- **原生工具无感接入** — 兼容 `git`、`npm`、`psql` 等命令行工具，尽量不改变原有操作习惯。
-- **访问审计追踪** — 完整记录访问设备、目标资源、操作类型、结果与拒绝原因，日志绝不记录敏感凭据。
-- **Web 管理控制台** — 统一管理上游平台、设备状态、访问权限与实时审计记录，提供全局紧急熔断开关。
-- **Agent Skill 分发** — 提供可独立安装的 Agent Skill 包，帮助 AI Agent 在授权范围内准确调用 Hufu CLI。
+### 构建并生成受保护的 KEK
 
-## 计划支持平台
+```powershell
+go build -tags nogui -o hufud.exe ./cmd/hufud
+go build -o hufu.exe ./cmd/hufu
+.\hufu.exe --version
 
-| 类别 | 平台 | 访问模式 |
-|------|------|----------|
-| GitHub | GitHub App | 短期授权 + 直连 |
-| OAuth2 Git | GitLab、Gitee、Gitea、Forgejo、Bitbucket、GitCode | 凭据代理 |
-| PAT / 私有 Git | CNB、Codeup、自建 Git 服务 | 凭据代理 |
-| 模型仓库 | Hugging Face、ModelScope | 短期授权 + 直连 |
-| 包管理与制品库 | npm、PyPI、Cargo、Docker Hub、GHCR | 代理 + 直连 |
-| 动态凭据 | HashiCorp Vault、OpenBao | 按需申请与回收 |
+$serverDir = Join-Path $env:LOCALAPPDATA 'HufuServer'
+New-Item -ItemType Directory -Force $serverDir | Out-Null
+$kekPath = Join-Path $serverDir 'kek-v1.bin'
+$key = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $rng.GetBytes($key)
+    $file = [IO.File]::Open($kekPath, [IO.FileMode]::CreateNew)
+    try { $file.Write($key, 0, $key.Length) } finally { $file.Dispose() }
+} finally {
+    [Array]::Clear($key, 0, $key.Length)
+    $rng.Dispose()
+}
+$account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+icacls $serverDir /inheritance:r /grant:r "${account}:(OI)(CI)F"
+$env:HUFU_DATA_DIR = $serverDir
+$env:HUFU_KEK_FILE = $kekPath
+```
+
+KEK 文件是 **32 字节原始随机数据**，不是十六进制或 Base64 文本。不要覆盖已有 KEK；确认 ACL 命令成功，并单独安全备份。不要提交到仓库或发送给客户端。
+
+### 启动服务端
+
+```powershell
+.\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
+```
+
+示例把两个端点都限制在本机。实际默认值为 Admin `127.0.0.1:8443`、业务隧道 `:443`。首次启动会初始化数据库与持久化证书。需要原生 Windows 桌面壳时，构建 `go build -o hufud-desktop.exe ./cmd/hufud`，使用同样的环境及监听参数运行 `hufud-desktop.exe serve`。
+
+**Admin SPKI 与 tunnel SPKI 是两个不同指纹。** 启动日志的 `admin_spki`（以及兼容字段 `SPKI`）对应 Admin HTTPS；只有 `tunnel_spki` 能用于 `hufu trust add`。必须从可信带外渠道核对完整指纹。
+
+### 固定信任、绑定和审批
+
+客户端终端使用独立身份目录；把占位值替换为已核对的隧道 SPKI：
+
+```powershell
+$clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
+.\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
+.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
+```
+
+服务端第二个终端设置同样的数据目录与 KEK 环境，使用客户端返回的短码在 300 秒内审批：
+
+```powershell
+$env:HUFU_DATA_DIR = Join-Path $env:LOCALAPPDATA 'HufuServer'
+$env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
+.\hufud.exe admin device list
+.\hufud.exe admin device approve <8-digit-code>
+```
+
+尖括号中的内容须替换，不能原样执行。审批使设备 active，但新增 **0 条资源策略**。控制台首次使用前，需要运营者按[快速上手](docs/quickstart.md)预置 Argon2id 密码哈希及 KEK 加密的 TOTP 三件套。随后核对 Admin 证书，打开 `https://127.0.0.1:8443`，以密码与 TOTP 登录，创建受支持的 Provider，为设备显式授权资源及操作。
+
+```powershell
+.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
+```
+
+应读取 `connection` 字段；仅退出 0 不代表连接或资源权限可用。受管 npm/Git 运行示例见 [CLI 说明](docs/cli.md)。
+
+## 文档
+
+- [快速上手与 Admin 账号预置](docs/quickstart.md)
+- [CLI 说明](docs/cli.md)及[机器校验的命令合约](agent-skill/cli-contract.tsv)
+- [管理控制台](docs/admin-console.md)
+- [安全模型与运维要求](docs/security.md)
+
+公开文档描述已实现行为，开发过程材料单独存放于已 gitignore 的 `docs/internal/`。
 
 ## 仓库结构
 
-```text
-hufu/
-├── AGENTS.md               # AI Agent 红线纪律（必须做 / 绝对不能做）
-├── skills/                 # 业务知识沉淀（开发踩坑后经用户授权逐步创建）
-├── api/                    # API 定义（OpenAPI / Protobuf）
-├── web/                    # 管理控制台前端源码
-├── deploy/                 # 部署配置（Docker、systemd）
-├── scripts/                # 构建、测试、发布脚本
-├── tools/                  # 开发工具（lint、codegen）
-├── docs/                   # 公开文档（仅存放已实现功能说明）
-│   └── internal/           # 内部设计、待实现与阻塞中过程文档（已 gitignore）
-├── references/             # 参考实现代码仓库（已 gitignore）
-├── agent-skill/            # 可分发的 Hufu CLI Agent Skill 包
-├── cmd/                    # （规划中）CLI 入口（hufu-server、hufu-client）
-├── internal/               # （规划中）服务端、客户端与共享内部代码
-├── pkg/                    # （规划中）公共库代码
-├── go.mod / go.sum         # （规划中）Go 模块清单
-├── README.md
-└── README_ZH.md
-```
-
-## 开发路线
-
-| 阶段 | 目标 | 状态 |
-|------|------|------|
-| 第一阶段 | 可信设备接入与双向认证基础 | 未开始 |
-| 第二阶段 | 第一条真实凭据代理业务闭环（Git PAT / npm） | 未开始 |
-| 第三阶段 | v0.1 日常使用闭环（Web 控制台、GitHub App、Agent Skill） | 未开始 |
-| 第四阶段 | 平台生态扩展与动态凭据（Vault / OpenBao） | 未开始 |
+| 路径 | 用途 |
+| --- | --- |
+| `cmd/hufud`、`cmd/hufu` | 服务端与客户端入口 |
+| `internal/` | 身份、隧道、授权、上游适配、代理、审计、Admin、运行时及桌面实现 |
+| `migrations/` | 嵌入式 SQLite schema |
+| `web/` | 共享且嵌入服务端的管理控制台 |
+| `agent-skill/` | 可分发 CLI Skill 与命令合约 |
+| `scripts/` | 安全守门与验证工具 |
+| `docs/` | 公开使用文档 |
 
 ## 许可证
 

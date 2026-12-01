@@ -1,0 +1,59 @@
+=== RUN   TestInjectedPinStorageFailsClosed
+--- PASS: TestInjectedPinStorageFailsClosed (0.00s)
+=== RUN   TestMultipleRotationPinsPersist
+--- PASS: TestMultipleRotationPinsPersist (0.01s)
+=== RUN   TestCorruptPinFileNeverEnrolls
+--- PASS: TestCorruptPinFileNeverEnrolls (0.00s)
+=== RUN   TestSelfSignedServerWorksWithOnlySPKIPin
+--- PASS: TestSelfSignedServerWorksWithOnlySPKIPin (0.01s)
+=== RUN   TestAcceptanceD_ControlPingDuringSaturatedProxy
+    session_test.go:148: one TLS/yamux session; proxy bytes=33554432; 20 Ping round trips; max RTT=513µs (<1s), independent proxy slot exhausted
+--- PASS: TestAcceptanceD_ControlPingDuringSaturatedProxy (0.11s)
+=== RUN   TestInboundProxySaturationDoesNotBlockControl
+--- PASS: TestInboundProxySaturationDoesNotBlockControl (0.01s)
+=== RUN   TestSessionCloseAndAdmissionCancellation
+--- PASS: TestSessionCloseAndAdmissionCancellation (0.03s)
+=== RUN   TestUnfinishedPrefaceDoesNotBlockOtherPlane
+--- PASS: TestUnfinishedPrefaceDoesNotBlockOtherPlane (0.06s)
+=== RUN   TestServerTLS13AndRequiredClientCertificate
+=== RUN   TestServerTLS13AndRequiredClientCertificate/RejectTLS12
+=== RUN   TestServerTLS13AndRequiredClientCertificate/RejectNoClientCertificate
+=== RUN   TestServerTLS13AndRequiredClientCertificate/RejectUntrustedDevice
+=== RUN   TestServerTLS13AndRequiredClientCertificate/RejectMissingALPN
+=== RUN   TestServerTLS13AndRequiredClientCertificate/RejectMutatedClientAuth
+--- PASS: TestServerTLS13AndRequiredClientCertificate (0.01s)
+    --- PASS: TestServerTLS13AndRequiredClientCertificate/RejectTLS12 (0.00s)
+    --- PASS: TestServerTLS13AndRequiredClientCertificate/RejectNoClientCertificate (0.00s)
+    --- PASS: TestServerTLS13AndRequiredClientCertificate/RejectUntrustedDevice (0.00s)
+    --- PASS: TestServerTLS13AndRequiredClientCertificate/RejectMissingALPN (0.00s)
+    --- PASS: TestServerTLS13AndRequiredClientCertificate/RejectMutatedClientAuth (0.00s)
+=== RUN   TestAcceptanceA_NoTrustAddAlwaysRejected
+--- PASS: TestAcceptanceA_NoTrustAddAlwaysRejected (0.00s)
+=== RUN   TestAcceptanceB_LegitimateCAMITMRejected
+--- PASS: TestAcceptanceB_LegitimateCAMITMRejected (0.01s)
+=== RUN   TestAcceptanceC_PrimaryAndRotationPins
+--- PASS: TestAcceptanceC_PrimaryAndRotationPins (0.01s)
+=== RUN   TestPinnedCertificateConstraints
+=== RUN   TestPinnedCertificateConstraints/PinnedWithoutSystemCA
+=== RUN   TestPinnedCertificateConstraints/Expired
+=== RUN   TestPinnedCertificateConstraints/NotYetValid
+=== RUN   TestPinnedCertificateConstraints/WrongEKU
+=== RUN   TestPinnedCertificateConstraints/MissingEKU
+=== RUN   TestPinnedCertificateConstraints/MissingSigningUsage
+=== RUN   TestPinnedCertificateConstraints/WrongSAN
+=== RUN   TestPinnedCertificateConstraints/ExplicitSPKIPinMode
+--- PASS: TestPinnedCertificateConstraints (0.04s)
+    --- PASS: TestPinnedCertificateConstraints/PinnedWithoutSystemCA (0.00s)
+    --- PASS: TestPinnedCertificateConstraints/Expired (0.00s)
+    --- PASS: TestPinnedCertificateConstraints/NotYetValid (0.00s)
+    --- PASS: TestPinnedCertificateConstraints/WrongEKU (0.00s)
+    --- PASS: TestPinnedCertificateConstraints/MissingEKU (0.00s)
+    --- PASS: TestPinnedCertificateConstraints/MissingSigningUsage (0.00s)
+    --- PASS: TestPinnedCertificateConstraints/WrongSAN (0.00s)
+    --- PASS: TestPinnedCertificateConstraints/ExplicitSPKIPinMode (0.00s)
+=== RUN   TestTLSHandshakeProvesServerPrivateKey
+--- PASS: TestTLSHandshakeProvesServerPrivateKey (0.00s)
+=== RUN   TestPinValidationAndEndpointIsolation
+--- PASS: TestPinValidationAndEndpointIsolation (0.00s)
+PASS
+ok  	github.com/bloodarea/hufu/internal/tunnel	0.362s

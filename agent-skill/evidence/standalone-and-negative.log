@@ -1,0 +1,62 @@
+COPY standalone package: C:/Users/Administrator/AppData/Local/Temp/tmp.LKwYIZyfUn/agent-skill
+ASSEMBLED trust add: <C:\Users\ADMINI~1\AppData\Local\Temp\hufu.exe> <--data-dir> <standalone-client-dir> <--server> <example.invalid:7443> <trust> <add> <--server> <example.invalid:7443> <--pin> <sha256:0000000000000000000000000000000000000000000000000000000000000000> <--json>
+PASS help syntax: trust add
+ASSEMBLED bind: <C:\Users\ADMINI~1\AppData\Local\Temp\hufu.exe> <--data-dir> <standalone-client-dir> <--server> <example.invalid:7443> <bind> <--json>
+PASS help syntax: bind
+ASSEMBLED status: <C:\Users\ADMINI~1\AppData\Local\Temp\hufu.exe> <--data-dir> <standalone-client-dir> <--server> <example.invalid:7443> <status> <--connect> <--json>
+PASS help syntax: status
+ASSEMBLED exec npm: <C:\Users\ADMINI~1\AppData\Local\Temp\hufu.exe> <--data-dir> <standalone-client-dir> <--server> <example.invalid:7443> <exec> <--provider> <cli-npm> <--scope> <@ctldisp> <--> <npm> <view> <@ctldisp/pkg> <version> <--fetch-retries=0> <--fetch-timeout=10000> <--cache> <standalone-npm-cache>
+PASS help syntax: exec npm
+ASSEMBLED exec git: <C:\Users\ADMINI~1\AppData\Local\Temp\hufu.exe> <--data-dir> <standalone-client-dir> <--server> <example.invalid:7443> <exec> <--provider> <cli-git> <--upstream> <https://hufu-e2e.invalid/> <--> <git> <ls-remote> <https://hufu-e2e.invalid/acme/demo.git>
+PASS help syntax: exec git
+PASS standalone templates: 5; version=v0.1.0; no repository lookup, network, enrollment, or trust mutation
+PASS version: v0.1.0 (SKILL.md = CLI)
+PASS root commands: bind / completion / exec / git-helper / help / status / trust
+PASS root persistent flags: --data-dir / --server / --spki-pin-only / --timeout
+PASS help nodes: 13 (root + all descendants); commands/usage/local+inherited flags/types/aliases diff: zero
+PASS copied package: zero surface differences
+PASS negative: missing-command rejected (exit nonzero)
++command|root|bind
+FAIL: documented CLI surface differs from actual help/version
+PASS negative: missing-flag rejected (exit nonzero)
++flag|root|local|--timeout|duration|-
+FAIL: documented CLI surface differs from actual help/version
+PASS negative: extra-flag rejected (exit nonzero)
+-flag|exec|local|--invented|bool|-
+FAIL: documented CLI surface differs from actual help/version
+PASS negative: flag-type rejected (exit nonzero)
+-flag|exec|local|--scope|int|-
++flag|exec|local|--scope|string|-
+FAIL: documented CLI surface differs from actual help/version
+PASS negative: flag-alias rejected (exit nonzero)
+-flag|root|local|--help|bool|-x
++flag|root|local|--help|bool|-h
+FAIL: documented CLI surface differs from actual help/version
+PASS negative: usage rejected (exit nonzero)
+-usage|git-helper|hufu git-helper [invented]
++usage|git-helper|hufu git-helper <get|store|erase> [flags]
+FAIL: documented CLI surface differs from actual help/version
+PASS negative: contract-version rejected (exit nonzero)
+-version|v9.9.9
++version|v0.1.0
+FAIL: documented CLI surface differs from actual help/version
+PASS negative: skill-version rejected (exit nonzero)
+FAIL: SKILL.md version=v9.9.9 CLI version=v0.1.0
+PASS git-helper store/erase: exit 0 and zero stdout
+OBSERVED trust JSON: {"trusted":true}
+OBSERVED status JSON (non-connecting):
+{
+  "server": "example.invalid:7443",
+  "trusted": true,
+  "connection": "not_connected",
+  "identity": "present",
+  "fingerprint": "sha256:71aebe9883667ddd3a8b28633dd42fa762d899d07860e42844e4991639d6ce2e",
+  "secure_store": "OS keyring (no plaintext fallback)",
+  "bind_flow": "device_flow",
+  "trusted_pins": {
+    "example.invalid:7443": {
+      "primary": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
+}
+PASS acceptance: standalone 5 templates + surface positive + 8 negative mutations + local JSON/no-op probes

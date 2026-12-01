@@ -1,0 +1,4 @@
+PASS version: v0.1.0 (SKILL.md = CLI)
+PASS root commands: bind / completion / exec / git-helper / help / status / trust
+PASS root persistent flags: --data-dir / --server / --spki-pin-only / --timeout
+PASS help nodes: 13 (root + all descendants); commands/usage/local+inherited flags/types/aliases diff: zero

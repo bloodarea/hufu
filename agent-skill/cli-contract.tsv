@@ -1,0 +1,106 @@
+command|completion|bash
+command|completion|fish
+command|completion|powershell
+command|completion|zsh
+command|root|bind
+command|root|completion
+command|root|exec
+command|root|git-helper
+command|root|help
+command|root|status
+command|root|trust
+command|trust|add
+flag|bind|global|--data-dir|string|-
+flag|bind|global|--server|string|-
+flag|bind|global|--spki-pin-only|bool|-
+flag|bind|global|--timeout|duration|-
+flag|bind|local|--help|bool|-h
+flag|bind|local|--json|bool|-
+flag|completion bash|global|--data-dir|string|-
+flag|completion bash|global|--server|string|-
+flag|completion bash|global|--spki-pin-only|bool|-
+flag|completion bash|global|--timeout|duration|-
+flag|completion bash|local|--help|bool|-h
+flag|completion bash|local|--no-descriptions|bool|-
+flag|completion fish|global|--data-dir|string|-
+flag|completion fish|global|--server|string|-
+flag|completion fish|global|--spki-pin-only|bool|-
+flag|completion fish|global|--timeout|duration|-
+flag|completion fish|local|--help|bool|-h
+flag|completion fish|local|--no-descriptions|bool|-
+flag|completion powershell|global|--data-dir|string|-
+flag|completion powershell|global|--server|string|-
+flag|completion powershell|global|--spki-pin-only|bool|-
+flag|completion powershell|global|--timeout|duration|-
+flag|completion powershell|local|--help|bool|-h
+flag|completion powershell|local|--no-descriptions|bool|-
+flag|completion zsh|global|--data-dir|string|-
+flag|completion zsh|global|--server|string|-
+flag|completion zsh|global|--spki-pin-only|bool|-
+flag|completion zsh|global|--timeout|duration|-
+flag|completion zsh|local|--help|bool|-h
+flag|completion zsh|local|--no-descriptions|bool|-
+flag|completion|global|--data-dir|string|-
+flag|completion|global|--server|string|-
+flag|completion|global|--spki-pin-only|bool|-
+flag|completion|global|--timeout|duration|-
+flag|completion|local|--help|bool|-h
+flag|exec|global|--data-dir|string|-
+flag|exec|global|--server|string|-
+flag|exec|global|--spki-pin-only|bool|-
+flag|exec|global|--timeout|duration|-
+flag|exec|local|--allow-publish|bool|-
+flag|exec|local|--allow-push|bool|-
+flag|exec|local|--help|bool|-h
+flag|exec|local|--provider|string|-
+flag|exec|local|--scope|string|-
+flag|exec|local|--upstream|string|-
+flag|git-helper|global|--data-dir|string|-
+flag|git-helper|global|--server|string|-
+flag|git-helper|global|--spki-pin-only|bool|-
+flag|git-helper|global|--timeout|duration|-
+flag|git-helper|local|--help|bool|-h
+flag|help|global|--data-dir|string|-
+flag|help|global|--server|string|-
+flag|help|global|--spki-pin-only|bool|-
+flag|help|global|--timeout|duration|-
+flag|help|local|--help|bool|-h
+flag|root|local|--data-dir|string|-
+flag|root|local|--help|bool|-h
+flag|root|local|--server|string|-
+flag|root|local|--spki-pin-only|bool|-
+flag|root|local|--timeout|duration|-
+flag|root|local|--version|bool|-v
+flag|status|global|--data-dir|string|-
+flag|status|global|--server|string|-
+flag|status|global|--spki-pin-only|bool|-
+flag|status|global|--timeout|duration|-
+flag|status|local|--connect|bool|-
+flag|status|local|--help|bool|-h
+flag|status|local|--json|bool|-
+flag|trust add|global|--data-dir|string|-
+flag|trust add|global|--spki-pin-only|bool|-
+flag|trust add|global|--timeout|duration|-
+flag|trust add|local|--help|bool|-h
+flag|trust add|local|--json|bool|-
+flag|trust add|local|--pin|stringArray|-
+flag|trust add|local|--server|string|-
+flag|trust|global|--data-dir|string|-
+flag|trust|global|--server|string|-
+flag|trust|global|--spki-pin-only|bool|-
+flag|trust|global|--timeout|duration|-
+flag|trust|local|--help|bool|-h
+usage|bind|hufu bind [flags]
+usage|completion bash|hufu completion bash
+usage|completion fish|hufu completion fish [flags]
+usage|completion powershell|hufu completion powershell [flags]
+usage|completion zsh|hufu completion zsh [flags]
+usage|completion|hufu completion [command]
+usage|exec|hufu exec [options] -- <npm|git> [args...] [flags]
+usage|git-helper|hufu git-helper <get|store|erase> [flags]
+usage|help|hufu help [command] [flags]
+usage|root|hufu [command]
+usage|status|hufu status [flags]
+usage|trust add|hufu trust add [flags]
+usage|trust|hufu trust [command]
+version|v0.1.0

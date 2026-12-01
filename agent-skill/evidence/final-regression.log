@@ -1,0 +1,48 @@
+ok  	github.com/bloodarea/hufu/cmd/hufu	1.547s
+?   	github.com/bloodarea/hufu/cmd/hufud	[no test files]
+ok  	github.com/bloodarea/hufu/cmd/hufud/admin	(cached)
+ok  	github.com/bloodarea/hufu/internal/admin	(cached)
+ok  	github.com/bloodarea/hufu/internal/audit	(cached)
+ok  	github.com/bloodarea/hufu/internal/authz	(cached)
+ok  	github.com/bloodarea/hufu/internal/bind	(cached)
+ok  	github.com/bloodarea/hufu/internal/bridge	(cached)
+ok  	github.com/bloodarea/hufu/internal/credentials	(cached)
+ok  	github.com/bloodarea/hufu/internal/gitexec	(cached)
+ok  	github.com/bloodarea/hufu/internal/githelper	(cached)
+ok  	github.com/bloodarea/hufu/internal/gui	(cached)
+ok  	github.com/bloodarea/hufu/internal/identity	(cached)
+ok  	github.com/bloodarea/hufu/internal/protocol	(cached)
+?   	github.com/bloodarea/hufu/internal/provider/genericgit	[no test files]
+ok  	github.com/bloodarea/hufu/internal/provider/githubapp	(cached)
+?   	github.com/bloodarea/hufu/internal/provider/npm	[no test files]
+ok  	github.com/bloodarea/hufu/internal/proxy	(cached)
+ok  	github.com/bloodarea/hufu/internal/resource	(cached)
+ok  	github.com/bloodarea/hufu/internal/runtime	(cached)
+ok  	github.com/bloodarea/hufu/internal/secret	(cached)
+ok  	github.com/bloodarea/hufu/internal/store/sqlite	(cached)
+ok  	github.com/bloodarea/hufu/internal/testutil	(cached)
+ok  	github.com/bloodarea/hufu/internal/tunnel	(cached)
+?   	github.com/bloodarea/hufu/migrations	[no test files]
+?   	github.com/bloodarea/hufu/scripts/bench/memory	[no test files]
+?   	github.com/bloodarea/hufu/scripts/e2e	[no test files]
+?   	github.com/bloodarea/hufu/scripts/guard	[no test files]
+ok  	github.com/bloodarea/hufu/web	(cached)
+SCOPE Go: excludes references/, docs/internal/, vendor/, testdata/, node_modules/ and hidden directories
+PASS proxy: scanned 3 Go files
+PASS logs: scanned 158 Go files
+PASS docs: scanned 0 public documents; docs/internal excluded
+PASS headers: scanned 152 Go files
+RUN go vet ./...
+PASS go vet ./...
+RUN gofmt -l (first-party .go files)
+PASS gofmt -l
+RUN git diff --check
+PASS git diff --check
+RUN git diff --cached --check
+PASS git diff --cached --check
+PASS guard: all requested checks passed (see SKIP reasons above)
+PASS version: v0.1.0 (SKILL.md = CLI)
+PASS root commands: bind / completion / exec / git-helper / help / status / trust
+PASS root persistent flags: --data-dir / --server / --spki-pin-only / --timeout
+PASS help nodes: 13 (root + all descendants); commands/usage/local+inherited flags/types/aliases diff: zero
+v0.1.0

@@ -1,0 +1,14 @@
+SCOPE Go: excludes references/, docs/internal/, vendor/, testdata/, node_modules/ and hidden directories
+PASS proxy: scanned 1 Go files
+PASS logs: scanned 24 Go files
+PASS docs: scanned 0 public documents; docs/internal excluded
+PASS headers: scanned 21 Go files
+RUN go vet ./...
+PASS go vet ./...
+RUN gofmt -l (first-party .go files)
+PASS gofmt -l
+RUN git diff --check
+PASS git diff --check
+RUN git diff --cached --check
+PASS git diff --cached --check
+PASS guard: all requested checks passed (see SKIP reasons above)

@@ -2,76 +2,110 @@
 
 English | [中文文档](README_ZH.md)
 
-> **"合符验真，见符不见玺"**
->
-> *Verify the tally, never expose the seal.*
+> **合符验真，见符不见玺** — Verify the tally, never expose the seal.
 
-A lightweight, cross-platform credential management and proxy gateway for individual developers and small teams.
+Hufu is a self-hosted credential gateway for individual developers and small teams. Long-lived upstream credentials stay on the server; approved devices receive explicitly scoped access to managed npm packages and Git repositories.
 
-> **Project Status:** Requirements and architecture design phase. No runnable code is available yet.
+> **Status: v0.1 is runnable.** The `hufud` service, Windows desktop shell, `hufu` CLI, and shared admin console are implemented. Windows has been exercised on a real machine. The headless builds have also been cross-compiled for Windows, Linux, and macOS; cross-compilation is not a claim of runtime testing on every platform. First console login requires a pre-provisioned Admin account with a password hash and encrypted TOTP seed; see [the provisioning requirements](docs/quickstart.md#4-admin-首账号使用前提).
 
-## Overview
+## Available capabilities
 
-Developers working across Windows, Linux, macOS, and container environments often have to configure separate Personal Access Tokens (PATs), refresh tokens, and registry tokens for Git, npm, and cloud platforms. Scattering long-lived secrets across machines makes rotation, auditing, and revocation hard.
+- **Device identity and enrollment:** Ed25519 identities in OS keyring, challenge/signature proof, expiring 8-digit Device Flow codes, and explicit administrator approval. Secure storage failures never silently fall back to plaintext files.
+- **Default-deny policies:** Approval and resource authorization are separate. npm install/publish and Git pull/push require their own explicit permissions.
+- **Three supported upstream adapters:** npm Scope proxy (`registry`), generic Git PAT proxy (`genericgit`), and GitHub App scoped short-lived credentials with direct upstream data transfer (`githubapp`).
+- **Protected transport and storage:** TLS 1.3 Admin HTTPS, mTLS tunnel with ALPN `hufu/1`, yamux Control/Proxy streams, out-of-band SPKI pinning, and per-record DEK/KEK envelope encryption for managed provider secrets.
+- **Daily CLI workflows:** `trust add`, `bind`, `exec`, `git-helper`, and `status`, plus a distributable [Agent Skill](agent-skill/README.md). JSON is supported by `trust add`, `bind`, and `status`.
+- **Admin and operations:** Five-view light/dark console, CSRF protection, password step-up for sensitive actions, write-only credential inputs, append-only audit storage, live SSE audit notifications, device revocation, and a global Kill Switch.
 
-Hufu centralizes upstream long-lived credentials on a self-hosted server and issues controlled, auditable access to authorized devices — without ever copying upstream secrets to client machines.
+## Quick start
 
-## Core Capabilities
+The commands below use Windows PowerShell from the repository root. Install Go 1.27.3 and Git/npm as needed. Windows desktop mode also requires WebView2 Runtime.
 
-- **Centralized Credential Vault** — Upstream long-lived secrets remain on the server and cannot be exported by clients.
-- **Independent Device Identity** — Each device registers its own identity and requires admin approval; devices can be suspended or revoked individually.
-- **Least-Privilege & Default Deny** — Access control scoped by device, platform, resource (repository, package scope, etc.), and operation type (`read`, `write`, `publish`).
-- **Three Access Modes**
-  - **Short-lived token + direct connect** — Issues scoped, short-lived tokens for platforms that support them (e.g. GitHub App), keeping bulk data transfer direct.
-  - **Server-side credential proxy** — Injects upstream credentials in a streaming proxy without loading payloads into memory, while keeping public resources direct.
-  - **Dynamic ephemeral credentials** — Requests and revokes short-lived database, cloud, and SSH credentials on demand via HashiCorp Vault or OpenBao.
-- **Native Tool Integration** — Integrates with `git`, `npm`, `psql`, and CLI workflows without changing everyday usage habits.
-- **Audit Trail** — Records device, target, operation, result, and denial reasons without logging sensitive credential values.
-- **Web Admin Console** — Unified console for managing platforms, devices, permissions, audit logs, and a global emergency kill-switch.
-- **Agent Skill** — Independently distributable skill package so AI agents can invoke the Hufu CLI accurately within authorized scopes.
+### Build and initialize a protected KEK
 
-## Planned Platform Support
+```powershell
+go build -tags nogui -o hufud.exe ./cmd/hufud
+go build -o hufu.exe ./cmd/hufu
+.\hufu.exe --version
 
-| Category | Platforms | Access Mode |
-|----------|-----------|-------------|
-| GitHub | GitHub App | Short-lived token + direct |
-| OAuth2 Git | GitLab, Gitee, Gitea, Forgejo, Bitbucket, GitCode | Credential proxy |
-| PAT / Private Git | CNB, Codeup, self-hosted Git | Credential proxy |
-| Model Registries | Hugging Face, ModelScope | Token + direct |
-| Package & Artifact Registries | npm, PyPI, Cargo, Docker Hub, GHCR | Proxy + direct |
-| Dynamic Credentials | HashiCorp Vault, OpenBao | Ephemeral |
-
-## Repository Structure
-
-```text
-hufu/
-├── AGENTS.md               # Red-line rules for AI agents (must-do / must-not-do)
-├── skills/                 # Business-knowledge skills (derived during development upon approval)
-├── api/                    # API definitions (OpenAPI / Protobuf)
-├── web/                    # Admin console frontend source
-├── deploy/                 # Deployment configs (Docker, systemd)
-├── scripts/                # Build, test, and release scripts
-├── tools/                  # Development tooling (linters, generators)
-├── docs/                   # Public documentation (implemented features only)
-│   └── internal/           # Internal design, WIP, and blocked docs (gitignored)
-├── references/             # Reference implementation repositories (gitignored)
-├── agent-skill/            # Distributable Agent Skill package for Hufu CLI
-├── cmd/                    # (Planned) CLI entrypoints (hufu-server, hufu-client)
-├── internal/               # (Planned) Private server, client, and shared code
-├── pkg/                    # (Planned) Public library code
-├── go.mod / go.sum         # (Planned) Go module manifests
-├── README.md
-└── README_ZH.md
+$serverDir = Join-Path $env:LOCALAPPDATA 'HufuServer'
+New-Item -ItemType Directory -Force $serverDir | Out-Null
+$kekPath = Join-Path $serverDir 'kek-v1.bin'
+$key = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $rng.GetBytes($key)
+    $file = [IO.File]::Open($kekPath, [IO.FileMode]::CreateNew)
+    try { $file.Write($key, 0, $key.Length) } finally { $file.Dispose() }
+} finally {
+    [Array]::Clear($key, 0, $key.Length)
+    $rng.Dispose()
+}
+$account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+icacls $serverDir /inheritance:r /grant:r "${account}:(OI)(CI)F"
+$env:HUFU_DATA_DIR = $serverDir
+$env:HUFU_KEK_FILE = $kekPath
 ```
 
-## Roadmap
+The KEK file is **32 raw random bytes**, not hex or Base64. Do not overwrite an existing KEK; verify that the ACL command succeeds and retain a protected backup. Never commit it or send it to clients.
 
-| Phase | Goal | Status |
-|-------|------|--------|
-| Phase 1 | Trusted device enrollment and mutual authentication | Not started |
-| Phase 2 | First end-to-end credential proxy (Git PAT / npm) | Not started |
-| Phase 3 | v0.1 daily workflow (Web UI, GitHub App, Agent Skill) | Not started |
-| Phase 4 | Platform ecosystem expansion and dynamic credentials (Vault / OpenBao) | Not started |
+### Start the service
+
+```powershell
+.\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
+```
+
+This local trial keeps both endpoints on loopback. The service defaults are Admin `127.0.0.1:8443` and tunnel `:443`. Startup initializes the database and persistent certificates. For the native Windows shell, build `go build -o hufud-desktop.exe ./cmd/hufud` and run `hufud-desktop.exe serve` with the same environment and listen flags.
+
+**Admin SPKI and tunnel SPKI are two different fingerprints.** The startup `admin_spki` (also shown as legacy `SPKI`) identifies the Admin HTTPS certificate. Only `tunnel_spki` belongs in `hufu trust add`. Verify the complete fingerprint out of band.
+
+### Trust, bind, and approve
+
+In a client terminal, use a separate identity directory. Replace the fingerprint placeholder with the verified tunnel SPKI:
+
+```powershell
+$clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
+.\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
+.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
+```
+
+In a second server terminal, set the same server data/KEK environment as above and approve the returned code within 300 seconds:
+
+```powershell
+$env:HUFU_DATA_DIR = Join-Path $env:LOCALAPPDATA 'HufuServer'
+$env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
+.\hufud.exe admin device list
+.\hufud.exe admin device approve <8-digit-code>
+```
+
+Angle brackets denote values to replace. Approval activates the device and creates **zero resource policies**. Before using the console, an operator must pre-provision both the Argon2id password hash and KEK-encrypted TOTP fields as described in [Quick start](docs/quickstart.md). Then verify the Admin certificate, open `https://127.0.0.1:8443`, log in with password plus TOTP, and configure a supported Provider and explicit device/resource/action policies.
+
+```powershell
+.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
+```
+
+Read the `connection` field; exit 0 alone does not prove connectivity or resource permission. Use the examples in the [CLI reference](docs/cli.md) for managed npm/Git commands.
+
+## Documentation
+
+- [Quick start and Admin provisioning](docs/quickstart.md)
+- [CLI reference](docs/cli.md) and [machine-checked CLI contract](agent-skill/cli-contract.tsv)
+- [Admin console](docs/admin-console.md)
+- [Security model](docs/security.md)
+
+The operational guides are currently in Chinese. Public documentation describes implemented behavior; development material is kept separately under the gitignored `docs/internal/` directory.
+
+## Repository structure
+
+| Path | Purpose |
+| --- | --- |
+| `cmd/hufud`, `cmd/hufu` | Server and client entrypoints |
+| `internal/` | Identity, tunnel, authorization, providers, proxy, audit, Admin, runtime, and desktop implementation |
+| `migrations/` | Embedded SQLite schema |
+| `web/` | Shared embedded admin console |
+| `agent-skill/` | Distributable CLI skill and contract |
+| `scripts/` | Safety gates and verification tools |
+| `docs/` | Public operational documentation |
 
 ## License
 

@@ -1,0 +1,116 @@
+// Command hufud starts the Admin HTTPS and independent mTLS tunnel service.
+// Secrets and private identity material remain server-side and are never logged.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	admincmd "github.com/bloodarea/hufu/cmd/hufud/admin"
+	"github.com/bloodarea/hufu/internal/runtime"
+	"github.com/spf13/cobra"
+)
+
+func main() {
+	if err := newRootCommand().Execute(); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "hufud:", err)
+		os.Exit(1)
+	}
+}
+
+func newRootCommand() *cobra.Command {
+	root := &cobra.Command{Use: "hufud", Short: "Hufu server", SilenceErrors: true, SilenceUsage: true}
+	root.AddCommand(newServeCommand(), newAdminCommand())
+	return root
+}
+
+func newServeCommand() *cobra.Command {
+	var webMode bool
+	var dataDir, databasePath, adminAddr, tunnelAddr string
+	command := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the Hufu service",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := runtime.LoadConfig()
+			if err != nil {
+				return err
+			}
+			if dataDir != "" {
+				cfg.DataDir = dataDir
+			}
+			if databasePath != "" {
+				cfg.DatabasePath = databasePath
+			}
+			if adminAddr != "" {
+				cfg.AdminAddr = adminAddr
+			}
+			if tunnelAddr != "" {
+				cfg.TunnelAddr = tunnelAddr
+			}
+			return serve(cmd.Context(), cfg, webMode)
+		},
+	}
+	command.Flags().BoolVar(&webMode, "web", false, "run the headless HTTPS web console")
+	command.Flags().StringVar(&dataDir, "data-dir", "", "service data directory")
+	command.Flags().StringVar(&databasePath, "database", "", "SQLite database path")
+	command.Flags().StringVar(&adminAddr, "admin-listen", "", "Admin HTTPS listen address (default 127.0.0.1:8443)")
+	command.Flags().StringVar(&tunnelAddr, "tunnel-listen", "", "business mTLS tunnel listen address (default :443)")
+	return command
+}
+
+func newAdminCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:                "admin",
+		Short:              "Manage local device enrollment requests",
+		DisableFlagParsing: true,
+		Args:               cobra.ArbitraryArgs,
+		SilenceErrors:      true,
+		SilenceUsage:       true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := runtime.LoadConfig()
+			if err != nil {
+				return err
+			}
+			r, err := runtime.OpenControlPlane(cmd.Context(), cfg)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = r.Shutdown(context.Background()) }()
+			sub := admincmd.NewCommand(r.BindingService())
+			sub.SetArgs(args)
+			sub.SetOut(cmd.OutOrStdout())
+			sub.SetErr(cmd.ErrOrStderr())
+			return sub.ExecuteContext(cmd.Context())
+		},
+	}
+}
+
+func serve(parent context.Context, cfg runtime.Config, webMode bool) error {
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	r, err := runtime.Open(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	if err = r.Start(ctx); err != nil {
+		_ = r.Shutdown(context.Background())
+		return err
+	}
+	if webMode {
+		return r.Wait(ctx)
+	}
+	err = runDesktopOrWeb(ctx, r)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	shutdownErr := r.Shutdown(shutdownCtx)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		err = nil
+	}
+	return errors.Join(err, shutdownErr)
+}

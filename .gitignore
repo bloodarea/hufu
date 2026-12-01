@@ -46,3 +46,6 @@ references/
 # Temporary
 tmp/
 *.tmp
+
+# Go build cache & temp (project-local, keeps C: free)
+.gocache/

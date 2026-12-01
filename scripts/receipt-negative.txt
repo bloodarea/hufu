@@ -1,0 +1,72 @@
+BUILD: Go standard-library guard (no module dependency resolution)
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" proxy "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/violations"
+EXIT: 1 (expected 1) [forbidden-proxy]
+internal/proxy/stream.go:11: PROXY_BUFFER: forbidden io.ReadAll; use bounded streaming
+internal/proxy/stream.go:12: PROXY_BUFFER: forbidden io/ioutil.ReadAll; use bounded streaming
+internal/proxy/stream.go:13: PROXY_BUFFER: forbidden bytes.Buffer; use bounded streaming
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" logs "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/violations"
+EXIT: 1 (expected 1) [sensitive-output]
+output.go:25: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+output.go:26: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+output.go:27: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+output.go:28: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+output.go:29: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+output.go:30: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+output.go:33: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+output.go:35: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+output.go:36: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" docs "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/violations"
+EXIT: 1 (expected 1) [public-process-docs]
+docs/guide.md:2: PUBLIC_DOC_UNIMPLEMENTED: unfinished-feature marker; move process/design text to docs/internal/
+docs/guide.md:3: PUBLIC_DOC_UNIMPLEMENTED: unfinished-feature marker; move process/design text to docs/internal/
+docs/guide.md:4: PUBLIC_DOC_UNIMPLEMENTED: unfinished-feature marker; move process/design text to docs/internal/
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" all "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/violations"
+EXIT: 1 (expected 1) [aggregate-continues]
+internal/proxy/stream.go:11: PROXY_BUFFER: forbidden io.ReadAll; use bounded streaming
+output.go:25: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+docs/guide.md:2: PUBLIC_DOC_UNIMPLEMENTED: unfinished-feature marker; move process/design text to docs/internal/
+PASS go vet ./...
+PASS git diff --check
+FAIL guard: one or more checks failed
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" proxy "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/test-files"
+EXIT: 1 (expected 1) [proxy-test-source]
+internal/proxy/stream_test.go:11: PROXY_BUFFER: forbidden io.ReadAll; use bounded streaming
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" logs "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/test-files"
+EXIT: 1 (expected 1) [log-test-source]
+output_test.go:25: SENSITIVE_OUTPUT: sensitive identifier or header accessor in log/audit/output argument
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" quality "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/unformatted"
+EXIT: 1 (expected 1) [bad-gofmt]
+PASS go vet ./...
+FAIL gofmt -l: format the listed files
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" quality "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/vet-error"
+EXIT: 1 (expected 1) [bad-vet]
+FAIL go vet ./...: exit status 1
+PASS gofmt -l
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" quality "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/diff-error"
+EXIT: 1 (expected 1) [bad-diff]
+docs/guide.md:3: trailing whitespace.
+FAIL git diff --check: exit status 2
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" quality "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/diff-error"
+EXIT: 1 (expected 1) [bad-cached-diff]
+PASS git diff --check
+FAIL git diff --cached --check: exit status 2
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" headers "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/missing-header"
+EXIT: 1 (expected 1) [missing-file-header]
+internal/headercheck/noheader.go:1: FILE_HEADER: core Go file requires a leading block comment or explanatory comment immediately before package; build tags alone do not count
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/guard.exe" headers "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.ah4173/missing-header"
+EXIT: 1 (expected 1) [build-tag-is-not-header]
+internal/headercheck/noheader.go:3: FILE_HEADER: core Go file requires a leading block comment or explanatory comment immediately before package; build tags alone do not count
+
+PASS selftest: 12 negative cases; all expected exits and locations verified

@@ -1,0 +1,76 @@
+TASK_ID: M0-01
+STATUS: DONE
+Workspace: F:/SourceCodeLibrary/Projects/hufu
+Toolchain observed: go version go1.27.3 windows/amd64
+Module: github.com/bloodarea/hufu
+Module go directive: 1.27.3
+No business logic implemented. No real credentials added.
+
+DEPENDENCY FREEZE
+Each of the following commands exited 0 (full output in m0-01-dependencies.txt):
+go get modernc.org/sqlite@latest
+go get github.com/hashicorp/yamux@latest
+go get github.com/spf13/cobra@latest
+go get github.com/wailsapp/wails/v3@latest
+go get github.com/zalando/go-keyring@latest
+go get golang.org/x/crypto@latest
+go get github.com/pquerna/otp@latest
+go get github.com/go-webauthn/webauthn@latest
+go get github.com/golang-jwt/jwt/v5@latest
+go get github.com/google/uuid@latest
+
+COMMAND: go mod tidy
+EXIT: 0
+SUMMARY: Run exactly once. Full output in m0-01-tidy.txt. All ten requested direct requirements retained, using a tools-only dependency anchor for future business packages. Wails is retained by the Windows desktop host import.
+
+BUILD MATRIX (all commands produced no diagnostics)
+COMMAND: CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags nogui ./...
+EXIT: 0
+COMMAND: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags nogui ./...
+EXIT: 0
+COMMAND: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags nogui ./...
+EXIT: 0
+COMMAND: CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags nogui ./...
+EXIT: 0
+COMMAND: CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -tags nogui ./...
+EXIT: 0
+COMMAND: GOOS=windows GOARCH=amd64 go build ./...
+EXIT: 0
+
+EXPLICIT EXECUTABLE LINK CHECKS (NUL is the Windows null device)
+COMMAND: GOOS=windows GOARCH=amd64 go build -o NUL ./cmd/hufu
+EXIT: 0
+OUTPUT: empty
+COMMAND: GOOS=windows GOARCH=amd64 go build -o NUL ./cmd/hufud
+EXIT: 0
+OUTPUT: empty
+
+STATIC AND INTEGRITY CHECKS
+COMMAND: go vet ./...
+EXIT: 0
+OUTPUT: empty
+COMMAND: gofmt -l .
+EXIT: 0
+OUTPUT:
+references\magpie\internal\library\skillgit_test.go
+references\magpie\internal\provider\gemini_api_test.go
+DECISION: Lead explicitly accepted these pre-existing gitignored third-party reference files as external to Hufu acceptance. Neither file was changed.
+COMMAND: gofmt -l ./cmd ./internal ./migrations ./web
+EXIT: 0
+OUTPUT: empty (all first-party scaffold files formatted)
+COMMAND: git diff --check
+EXIT: 0
+OUTPUT: empty
+COMMAND: go mod verify
+EXIT: 0
+OUTPUT: all modules verified
+
+BUILD-CONSTRAINT INSPECTION
+COMMAND: GOOS=windows GOARCH=amd64 go list -tags nogui -f '{{.ImportPath}} GoFiles={{.GoFiles}} Imports={{.Imports}}' ./...
+EXIT: 0
+SUMMARY: Full package list in m0-01-nogui-packages.txt. gui GoFiles=[doc.go web.go], Imports=[]. No first-party nogui package imports Wails. cmd/hufud imports gui, migrations and web; both resource bundles use embed.FS.
+COMMAND: GOOS=windows GOARCH=amd64 go list -f '{{.ImportPath}} GoFiles={{.GoFiles}} Imports={{.Imports}}' ./internal/gui
+EXIT: 0
+OUTPUT: github.com/bloodarea/hufu/internal/gui GoFiles=[desktop_windows.go doc.go] Imports=[github.com/wailsapp/wails/v3/pkg/application]
+
+BLOCKERS: None. Wails v3.1.0 downloaded and the Windows desktop build passed. Runtime GUI launch and business behavior are outside this skeleton-only task.

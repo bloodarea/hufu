@@ -1,0 +1,34 @@
+BUILD: Go standard-library guard (no module dependency resolution)
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/guard.exe" all "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/clean"
+EXIT: 0 (expected 0) [clean-all]
+PASS proxy: scanned 1 Go files
+PASS logs: scanned 2 Go files
+PASS docs: scanned 1 public documents; docs/internal excluded
+PASS go vet ./...
+PASS gofmt -l
+PASS git diff --check
+PASS git diff --cached --check
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/guard.exe" all "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/no-go"
+EXIT: 0 (expected 0) [missing-go-and-directories]
+SKIP proxy: internal/proxy does not exist
+SKIP logs: no first-party Go source or tests
+SKIP docs: docs does not exist
+SKIP go vet ./...: go.mod does not exist (Go packages not initialized)
+SKIP gofmt -l: no first-party Go source or tests
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/guard.exe" quality "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/no-go"
+EXIT: 0 (expected 0) [module-without-packages]
+SKIP go vet ./...: no first-party Go packages
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/guard.exe" headers "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/valid-headers"
+EXIT: 0 (expected 0) [valid-file-headers]
+PASS headers: scanned 3 Go files
+
+COMMAND: "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/guard.exe" logs "/f/SourceCodeLibrary/Projects/hufu/scripts/testdata/.work.q6iyf9/excluded-paths"
+EXIT: 0 (expected 0) [explicit-exclusions]
+SCOPE Go: excludes references/, docs/internal/, vendor/, testdata/, node_modules/ and hidden directories
+PASS logs: scanned 1 Go files
+
+PASS selftest: 5 positive cases; all expected exits and locations verified

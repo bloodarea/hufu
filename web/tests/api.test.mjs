@@ -1,0 +1,37 @@
+// Offline transport contract tests. Inputs are generated at runtime and never logged.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { createAPI, assertSafeResponse, idPath } from '../assets/api.js';
+const json = data => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+
+test('bootstrap precedes writes; every C9 write uses double-submit CSRF and same-origin credentials', async () => {
+  let current = randomBytes(32).toString('hex');
+  const calls = [];
+  const client = createAPI(async (path, options) => { calls.push([path, options]); return new Response(null, { status: 204 }); }, () => '__Host-hufu_admin_csrf=' + current);
+  await client.request('/auth/login', { method: 'POST', body: { username: 'test', password: randomBytes(16).toString('hex'), totp: randomBytes(3).toString('hex') } });
+  assert.equal(calls[0][0], '/api/v1/auth/csrf');
+  const routes = [['POST', '/devices/test/approve'], ['POST', '/devices/test/revoke'], ['POST', '/devices/test/pause'], ['POST', '/devices/test/resume'], ['POST', '/providers'], ['PUT', '/providers/test/credentials'], ['POST', '/providers/test/rotate'], ['DELETE', '/providers/test'], ['POST', '/policies'], ['PUT', '/policies/test'], ['DELETE', '/policies/test'], ['PUT', '/kill-switch'], ['POST', '/credentials/test/retry-revoke'], ['POST', '/auth/step-up'], ['POST', '/auth/logout']];
+  for (const [method, path] of routes) { current = randomBytes(32).toString('hex'); await client.request(path, { method, body: {} }); const call = calls.at(-1); assert.equal(call[1].headers['X-CSRF-Token'], current); assert.equal(call[1].credentials, 'same-origin'); assert.equal(call[1].method, method); assert.equal(call[0], '/api/v1' + path); }
+});
+test('missing CSRF fails closed without dispatching write', async () => {
+  let count = 0; const client = createAPI(async () => { count++; return new Response(null, { status: 204 }); }, () => '');
+  await assert.rejects(() => client.request('/providers', { method: 'POST' }), /CSRF/); assert.equal(count, 1);
+});
+test('404 and 501 are friendly capability errors; server error text is never reflected', async () => {
+  for (const status of [404, 501]) { const client = createAPI(async () => new Response(randomBytes(16).toString('hex'), { status })); await assert.rejects(() => client.request('/credentials'), { message: '该能力尚未启用', status }); }
+});
+test('successful JSON responses reject sensitive keys recursively before state or DOM', async () => {
+  for (const key of ['token', 'access_token', 'refresh_token', 'password', 'pat', 'private_key', 'authorization', 'handle_ciphertext']) {
+    const client = createAPI(async () => json({ providers: [{ [key]: randomBytes(32).toString('hex') }] }));
+    await assert.rejects(() => client.request('/providers'), /凭据保护契约/);
+    assert.throws(() => assertSafeResponse({ nested: { [key]: 'non-secret-test-value' } }));
+  }
+  assert.doesNotThrow(() => assertSafeResponse({ providers: [{ credential_configured: true, token_expires_at: '2026-01-01' }] }));
+});
+test('request paths and identifiers cannot escape the management origin', async () => {
+  const client = createAPI(async () => { throw Error('must not dispatch'); });
+  for (const path of ['https://example.test/', '//example.test/', '/../secret', '/providers/../settings']) await assert.rejects(() => client.request(path), /无效/);
+  for (const id of ['a/b', '../id', 'a?b']) assert.throws(() => idPath(id));
+  assert.equal(idPath('device-1'), 'device-1');
+});

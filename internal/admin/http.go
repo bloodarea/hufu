@@ -1,0 +1,218 @@
+// C9 is a fixed method/path/permission contract. Adding a handler never adds an allowed route.
+package admin
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+)
+
+type Permission string
+
+const (
+	Public         Permission = "public"
+	Authenticated  Permission = "authenticated"
+	PasswordStepUp Permission = "password-step-up"
+)
+
+type Route struct {
+	Method     string
+	Path       string
+	Permission Permission
+}
+
+var routes = []Route{
+	{"GET", "/api/v1/auth/csrf", Public},
+	{"POST", "/api/v1/auth/login", Public},
+	{"POST", "/api/v1/auth/passkey/begin", Public},
+	{"POST", "/api/v1/auth/passkey/finish", Public},
+	{"GET", "/api/v1/session", Authenticated},
+	{"POST", "/api/v1/auth/logout", Authenticated},
+	{"POST", "/api/v1/auth/step-up", Authenticated},
+	{"GET", "/api/v1/overview", Authenticated},
+	{"GET", "/api/v1/devices", Authenticated},
+	{"POST", "/api/v1/devices/{id}/approve", Authenticated},
+	{"POST", "/api/v1/devices/{id}/revoke", PasswordStepUp},
+	{"POST", "/api/v1/devices/{id}/pause", Authenticated},
+	{"POST", "/api/v1/devices/{id}/resume", Authenticated},
+	{"GET", "/api/v1/credentials", Authenticated},
+	{"POST", "/api/v1/credentials/{id}/retry-revoke", PasswordStepUp},
+	{"GET", "/api/v1/providers", Authenticated},
+	{"POST", "/api/v1/providers", PasswordStepUp},
+	{"PUT", "/api/v1/providers/{id}/credentials", PasswordStepUp},
+	{"POST", "/api/v1/providers/{id}/rotate", PasswordStepUp},
+	{"DELETE", "/api/v1/providers/{id}", PasswordStepUp},
+	{"GET", "/api/v1/policies", Authenticated},
+	{"POST", "/api/v1/policies", Authenticated},
+	{"PUT", "/api/v1/policies/{id}", Authenticated},
+	{"DELETE", "/api/v1/policies/{id}", Authenticated},
+	{"GET", "/api/v1/audit", Authenticated},
+	{"GET", "/api/v1/events", Authenticated},
+	{"GET", "/api/v1/settings", Authenticated},
+	{"PUT", "/api/v1/settings/auth", PasswordStepUp},
+	{"GET", "/api/v1/kill-switch", Authenticated},
+	{"PUT", "/api/v1/kill-switch", PasswordStepUp},
+}
+
+func Routes() []Route            { return append([]Route(nil), routes...) }
+func (r Route) Key() string      { return r.Method + " " + r.Path }
+func unsafeMethod(m string) bool { return m == "POST" || m == "PUT" || m == "PATCH" || m == "DELETE" }
+func originMatches(r *http.Request, origin string) bool {
+	if !canonicalOrigin(origin) {
+		return false
+	}
+	// A supplied Origin is authoritative: Referer cannot override a mismatching Origin.
+	if o := r.Header.Values("Origin"); len(o) > 0 {
+		if len(o) != 1 || o[0] != origin {
+			return false
+		}
+	}
+	ref := r.Header.Values("Referer")
+	if len(ref) > 0 {
+		if len(ref) != 1 {
+			return false
+		}
+		u, e := url.Parse(ref[0])
+		if e != nil || u.User != nil || u.Fragment != "" || u.Scheme+"://"+u.Host != origin {
+			return false
+		}
+	}
+	return len(r.Header.Values("Origin")) == 1 || len(ref) == 1
+}
+func csrfMatches(r *http.Request) bool {
+	h := r.Header.Values(CSRFHeader)
+	if len(h) != 1 || !validRandom(h[0]) {
+		return false
+	}
+	var value string
+	count := 0
+	for _, c := range r.Cookies() {
+		if c.Name == CSRFCookieName {
+			value = c.Value
+			count++
+		}
+	}
+	return count == 1 && validRandom(value) && subtle.ConstantTimeCompare([]byte(value), []byte(h[0])) == 1
+}
+
+// CSRF applies even to login and logout. GET /auth/csrf bootstraps the host-only cookie.
+func CSRF(origin string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if unsafeMethod(r.Method) && (!originMatches(r, origin) || !csrfMatches(r)) {
+			http.Error(w, "request verification required", 403)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// NewRouter attaches handlers exclusively to C9 routes. Keys use Route.Key(). Missing handlers
+// remain 404. No frontend or arbitrary filesystem fallback is mounted below /api/v1/.
+func NewRouter(origin string, sessions SessionStore, clock Clock, handlers map[string]http.Handler) (http.Handler, error) {
+	if !canonicalOrigin(origin) {
+		return nil, ErrUnavailable
+	}
+	if clock == nil {
+		clock = RealClock{}
+	}
+	mux := http.NewServeMux()
+	for _, route := range routes {
+		route := route
+		handler := handlers[route.Key()]
+		mux.HandleFunc(route.Key(), func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != route.Method || handler == nil {
+				http.NotFound(w, r)
+				return
+			}
+			if route.Permission != Public {
+				s, _, e := readSession(r.Context(), sessions, r, clock.Now())
+				if e != nil {
+					http.Error(w, "authentication required", 401)
+					return
+				}
+				if unsafeMethod(r.Method) {
+					h := sha256.Sum256([]byte(r.Header.Get(CSRFHeader)))
+					if subtle.ConstantTimeCompare(h[:], s.CSRFDigest[:]) != 1 {
+						http.Error(w, "request verification required", 403)
+						return
+					}
+				}
+				if route.Permission == PasswordStepUp && !RecentPassword(s, clock.Now()) {
+					http.Error(w, "password recheck required", 403)
+					return
+				}
+				r = r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, s))
+			}
+			handler.ServeHTTP(w, r)
+		})
+	}
+	guarded := CSRF(origin, mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if path.Clean(r.URL.Path) != r.URL.Path || strings.Contains(r.URL.EscapedPath(), "%") || strings.Contains(r.URL.Path, "//") {
+			http.NotFound(w, r)
+			return
+		}
+		allowed := false
+		for _, route := range routes {
+			if route.Method == r.Method && routePathMatches(route.Path, r.URL.Path) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			http.NotFound(w, r)
+			return
+		}
+		guarded.ServeHTTP(w, r)
+	}), nil
+}
+func routePathMatches(pattern, raw string) bool {
+	p := strings.Split(pattern, "/")
+	s := strings.Split(raw, "/")
+	if len(p) != len(s) {
+		return false
+	}
+	for i, v := range p {
+		if v == "{id}" {
+			if s[i] == "" {
+				return false
+			}
+			continue
+		}
+		if v != s[i] {
+			return false
+		}
+	}
+	return true
+}
+
+type SettingsView struct {
+	Passkey PasskeyStatus `json:"passkey"`
+}
+
+// ProviderView is the only upstream configuration projection intended for GET responses.
+type ProviderView struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Enabled       bool   `json:"enabled"`
+	Token         string `json:"-"`
+	Secret        string `json:"-"`
+	PAT           string `json:"-"`
+	PrivateKey    string `json:"-"`
+	Authorization string `json:"-"`
+}
+
+// AuditEvent is C9's safe SSE payload. No arbitrary metadata or credential fields are accepted.
+// GET /events sends event: audit, id: <ID>, data: JSON(AuditEvent); resume uses Last-Event-ID.
+type AuditEvent struct {
+	ID      string `json:"id"`
+	Time    string `json:"time"`
+	Kind    string `json:"kind"`
+	Outcome string `json:"outcome"`
+}

@@ -1,0 +1,249 @@
+// cli_e2e_test.go opt-in verifies real hufud/hufu binaries against temporary
+// server state and offline upstreams. The client uses the real OS secure store;
+// no private key, KEK or passphrase is written to the receipt or command line.
+package runtime
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bloodarea/hufu/internal/identity"
+	"github.com/bloodarea/hufu/internal/protocol"
+	"github.com/bloodarea/hufu/internal/store/sqlite"
+	"github.com/bloodarea/hufu/internal/testutil"
+	"github.com/bloodarea/hufu/internal/tunnel"
+)
+
+type cliReceiptBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *cliReceiptBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+func (b *cliReceiptBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.String() }
+
+func TestRealCLIBindApproveAndProxy(t *testing.T) {
+	if os.Getenv("HUFU_RUN_CLI_E2E") != "1" {
+		t.Skip("opt in with HUFU_RUN_CLI_E2E=1; uses real binaries and OS secure storage")
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	env := os.Environ()
+	// Remove inherited runtime knobs, including any real deployment credentials.
+	clean := env[:0]
+	for _, v := range env {
+		if !strings.HasPrefix(strings.ToUpper(v), "HUFU_") {
+			clean = append(clean, v)
+		}
+	}
+	random := func() string {
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			t.Fatal(err)
+		}
+		return base64.StdEncoding.EncodeToString(b)
+	}
+	env = append(clean, "HUFU_KEK="+random(), "HUFU_IDENTITY_FILE="+filepath.Join(dir, "server.identity"), "HUFU_IDENTITY_PASSPHRASE="+random(), "HUFU_DATA_DIR="+filepath.Join(dir, "server"), "HUFU_DATABASE_PATH="+filepath.Join(dir, "server", "hufu.db"))
+	run := func(cwd, name string, args ...string) string {
+		t.Helper()
+		t.Logf("COMMAND: %s %s", name, strings.Join(args, " "))
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Dir = cwd
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		code := 0
+		if err != nil {
+			code = -1
+			if cmd.ProcessState != nil {
+				code = cmd.ProcessState.ExitCode()
+			}
+		}
+		t.Logf("OUTPUT:\n%sEXIT: %d", out, code)
+		if err != nil {
+			t.Fatalf("command failed: %v", err)
+		}
+		return string(out)
+	}
+	serverExe := filepath.Join(dir, "hufud.exe")
+	clientExe := filepath.Join(dir, "hufu.exe")
+	run(root, "go", "build", "-tags", "nogui", "-o", serverExe, "./cmd/hufud")
+	run(root, "go", "build", "-o", clientExe, "./cmd/hufu")
+	args := []string{"serve", "--web", "--data-dir", filepath.Join(dir, "server"), "--admin-listen", "127.0.0.1:0", "--tunnel-listen", "127.0.0.1:0"}
+	t.Logf("ENVIRONMENT: HUFU_KEK=<random 32B base64>; HUFU_IDENTITY_FILE=<temporary encrypted file>; HUFU_IDENTITY_PASSPHRASE=<random, not logged>")
+	t.Logf("COMMAND: %s %s", serverExe, strings.Join(args, " "))
+	server := exec.Command(serverExe, args...)
+	server.Dir = root
+	server.Env = env
+	var logs cliReceiptBuffer
+	server.Stdout = &logs
+	server.Stderr = &logs
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = server.Process.Kill()
+		err := server.Wait()
+		code := server.ProcessState.ExitCode()
+		t.Logf("CLEANUP: terminate temporary hufud; exit=%d (expected forced test cleanup), wait=%v", code, err)
+	}()
+	ready := regexp.MustCompile(`admin_spki=(sha256:[a-f0-9]{64}) tunnel_spki=(sha256:[a-f0-9]{64}) admin=(\S+) tunnel=(\S+)`)
+	var match []string
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		match = ready.FindStringSubmatch(logs.String())
+		if len(match) > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(match) == 0 {
+		t.Fatalf("hufud not ready: %s", logs.String())
+	}
+	t.Logf("OUTPUT:\n%sEXIT: running (ready)", logs.String())
+	address, pin := match[4], match[2]
+	clientArgs := []string{"--data-dir", filepath.Join(dir, "client"), "--server", address}
+	run(root, clientExe, append(append([]string{}, clientArgs...), "trust", "add", "--server", address, "--pin", pin, "--json")...)
+	bindOutput := run(root, clientExe, append(append([]string{}, clientArgs...), "bind", "--json")...)
+	var binding struct {
+		Code   string `json:"code"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(bindOutput), &binding); err != nil || len(binding.Code) != 8 || binding.Status != "pending" {
+		t.Fatalf("bind output=%q err=%v", bindOutput, err)
+	}
+	device, err := identity.LoadDevice(identity.NewKeyringStore("hufu"), "hufu-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := device.Fingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	trust := tunnel.NewTrustStore(tunnel.FilePinStorage{Directory: filepath.Join(dir, "client", "trust")})
+	ping := func(want protocol.ErrorCode) {
+		t.Helper()
+		t.Logf("COMMAND: C4 Ping using same OS-secure hufu-client identity, server=%s", address)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		conn, err := tunnel.DialTLS(ctx, address, device, trust, tunnel.ClientOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := tunnel.NewClientSession(conn, tunnel.SessionOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer session.Close()
+		response, err := tunnelControlCall(t, session, "Ping", map[string]any{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("OUTPUT: error=%q payload=%s\nEXIT: 0", response.Error, response.Payload)
+		if response.Error != want {
+			t.Fatalf("Ping error=%s want=%s", response.Error, want)
+		}
+	}
+	ping(protocol.ErrUnauthenticated)
+	db, err := sqlite.Open(context.Background(), filepath.Join(dir, "server", "hufu.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var pending string
+	var hashLen int
+	var hash []byte
+	if err := db.QueryRow(`SELECT status,length(code_hash),code_hash FROM device_bind_requests WHERE fingerprint=?`, fingerprint).Scan(&pending, &hashLen, &hash); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("COMMAND: SQL SELECT status,length(code_hash) FROM device_bind_requests WHERE fingerprint=<same device>\nOUTPUT: status=%s code_hash_bytes=%d no_plaintext_code=%t\nEXIT: 0", pending, hashLen, !bytes.Contains(hash, []byte(binding.Code)))
+	if pending != "pending" || hashLen != 32 || bytes.Contains(hash, []byte(binding.Code)) {
+		t.Fatal("unsafe bind persistence")
+	}
+	t.Logf("ADMIN ENVIRONMENT: HUFU_DATA_DIR=%s HUFU_DATABASE_PATH=%s", filepath.Join(dir, "server"), filepath.Join(dir, "server", "hufu.db"))
+	run(root, serverExe, "admin", "device", "list")
+	run(root, serverExe, "admin", "device", "approve", binding.Code)
+	var deviceID, state string
+	var policies int
+	if err := db.QueryRow(`SELECT id,status FROM devices WHERE fingerprint=?`, fingerprint).Scan(&deviceID, &state); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM policies WHERE device_id=?`, deviceID).Scan(&policies); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("COMMAND: SQL SELECT id,status FROM devices WHERE fingerprint=<same device>; SELECT COUNT(*) FROM policies WHERE device_id=<same device>\nOUTPUT: device_id=%s status=%s policies=%d\nEXIT: 0", deviceID, state, policies)
+	if state != "active" || policies != 0 {
+		t.Fatal("approval must activate without granting policies")
+	}
+	ping("")
+	status := run(root, clientExe, append(append([]string{}, clientArgs...), "status", "--connect", "--json")...)
+	if !strings.Contains(status, `"connection": "connected"`) {
+		t.Fatal("CLI status did not connect")
+	}
+	// Use an httptest wrapper to prove traffic reaches the upstream over Proxy
+	// Streams. Private network access is enabled only by server provider config.
+	registry, err := testutil.NewNpmRegistryServer(testutil.NpmPackage{Name: "@ctldisp/pkg", Version: "1.0.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	var npmHits atomic.Int64
+	npmUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { npmHits.Add(1); registry.ServeHTTP(w, r) }))
+	defer npmUpstream.Close()
+	if _, err := db.Exec(`INSERT INTO providers(id,name,kind,base_url,config_json,created_at,updated_at) VALUES('cli-npm','cli-npm','registry',?,'{"allow_private_network":true}',0,0)`, npmUpstream.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO policies(id,device_id,provider_id,resource_pattern,actions_json,route_mode,created_at,updated_at) VALUES('cli-npm-policy',?,'cli-npm','@ctldisp/pkg','["npm:install"]','proxy',0,0)`, deviceID); err != nil {
+		t.Fatal(err)
+	}
+	run(dir, clientExe, append(append([]string{}, clientArgs...), "exec", "--provider", "cli-npm", "--scope", "@ctldisp", "--", "npm", "view", "@ctldisp/pkg", "version", "--fetch-retries=0", "--fetch-timeout=10000", "--cache", filepath.Join(dir, "npm-cache"))...)
+	if npmHits.Load() == 0 {
+		t.Fatal("npm did not reach httptest upstream")
+	}
+	t.Logf("PROXY EVIDENCE: npm upstream_requests=%d via registered server origin and C4 Proxy Stream", npmHits.Load())
+	// An empty bare repo is sufficient for a real smart-HTTP ls-remote request.
+	bare := filepath.Join(dir, "demo.git")
+	run(dir, "git", "init", "--bare", bare)
+	gitFixture, err := testutil.NewGitSmartHTTPServer(bare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gitFixture.Close()
+	var gitHits atomic.Int64
+	gitUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { gitHits.Add(1); gitFixture.ServeHTTP(w, r) }))
+	defer gitUpstream.Close()
+	if _, err := db.Exec(`INSERT INTO providers(id,name,kind,base_url,config_json,created_at,updated_at) VALUES('cli-git','cli-git','genericgit',?,'{"allow_private_network":true}',0,0)`, gitUpstream.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO policies(id,device_id,provider_id,resource_pattern,actions_json,route_mode,created_at,updated_at) VALUES('cli-git-policy',?,'cli-git','acme/demo','["git:pull"]','proxy',0,0)`, deviceID); err != nil {
+		t.Fatal(err)
+	}
+	run(dir, clientExe, append(append([]string{}, clientArgs...), "exec", "--provider", "cli-git", "--upstream", "https://hufu-e2e.invalid/", "--", "git", "ls-remote", "https://hufu-e2e.invalid/acme/demo.git")...)
+	if gitHits.Load() == 0 {
+		t.Fatal("git did not reach httptest upstream")
+	}
+	t.Logf("PROXY EVIDENCE: git upstream_requests=%d via registered server origin and C4 Proxy Stream", gitHits.Load())
+	t.Log("RESULT: real binary bind/approve active; same identity Ping rejected before approval and successful after; npm+git proxy verified")
+}

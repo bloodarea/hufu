@@ -1,0 +1,5 @@
+trust add|--data-dir|CLIENT_DIR|--server|TUNNEL|trust|add|--server|TUNNEL|--pin|TUNNEL_PIN|--json
+bind|--data-dir|CLIENT_DIR|--server|TUNNEL|bind|--json
+status|--data-dir|CLIENT_DIR|--server|TUNNEL|status|--connect|--json
+exec npm|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|cli-npm|--scope|@ctldisp|--|npm|view|@ctldisp/pkg|version|--fetch-retries=0|--fetch-timeout=10000|--cache|NPM_CACHE
+exec git|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|cli-git|--upstream|https://hufu-e2e.invalid/|--|git|ls-remote|https://hufu-e2e.invalid/acme/demo.git

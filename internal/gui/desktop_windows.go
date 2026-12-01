@@ -1,0 +1,223 @@
+//go:build windows && !nogui
+
+// The native host loads the shared HTTPS Admin origin with runtime-verified SPKI trust.
+// No global certificate bypass is installed. Runtime owns all privileged callbacks and auditing.
+package gui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+	"golang.org/x/sys/windows"
+)
+
+const Mode = "desktop"
+
+// RunDesktop blocks on Wails' native event loop. Only native window affordances are bridged.
+func RunDesktop(cfg DesktopConfig) error {
+	if e := cfg.validate(); e != nil {
+		return e
+	}
+	profile, e := desktopProfile(cfg.origin())
+	if e != nil {
+		return e
+	}
+	if e = prepareWebView2Profile(profile, desktopInstanceID(cfg.origin())); e != nil {
+		return e
+	}
+	releaseThread, e := lockDesktopCOMThread()
+	if e != nil {
+		return e
+	}
+	defer releaseThread()
+	return runDesktop(cfg, profile)
+}
+
+// lockDesktopCOMThread pins the Wails lifecycle to one STA thread. Wails' WebView2
+// binding initializes COM during package startup, but desktop mode must not move
+// application.New and Run onto a goroutine with a different, uninitialized thread.
+func lockDesktopCOMThread() (func(), error) {
+	runtime.LockOSThread()
+	ole32 := windows.NewLazySystemDLL("ole32.dll")
+	hresult, _, _ := ole32.NewProc("CoInitializeEx").Call(0, uintptr(windows.COINIT_APARTMENTTHREADED))
+	if int32(hresult) < 0 {
+		runtime.UnlockOSThread()
+		return nil, fmt.Errorf("CoInitializeEx(COINIT_APARTMENTTHREADED) failed: HRESULT 0x%08X", uint32(hresult))
+	}
+	return func() {
+		windows.CoUninitialize()
+		runtime.UnlockOSThread()
+	}, nil
+}
+
+type desktopShell struct {
+	cfg      DesktopConfig
+	app      *application.App
+	window   *application.WebviewWindow
+	tray     *application.SystemTray
+	killItem *application.MenuItem
+	status   atomic.Int32
+	quitting atomic.Bool
+	drained  atomic.Bool
+	mu       sync.Mutex
+	quitErr  error
+	stop     chan struct{}
+}
+
+func runDesktop(cfg DesktopConfig, profile string) error {
+	spki, err := desktopAdminSPKI(cfg.Context, cfg)
+	if err != nil {
+		return err
+	}
+	shell := &desktopShell{cfg: cfg, stop: make(chan struct{})}
+	defer mainHwnd.Store(0)
+	app := application.New(application.Options{
+		Name: "Hufu", Description: "Hufu 管理控制台", Icon: trayIcon(Normal),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Assets: application.AssetOptions{Handler: http.FileServer(http.FS(cfg.AssetFS)), DisableLogging: true},
+		Windows: application.WindowsOptions{
+			WndClass: "HufuDesktopWindow", WndProcInterceptor: shell.wndProc,
+			WebviewUserDataPath: profile, DisableQuitOnLastWindowClosed: true,
+			// This keyed exception trusts only the live Admin public key, unlike
+			// a global certificate-error bypass. Other keys retain normal PKI checks.
+			AdditionalBrowserArgs: []string{"--ignore-certificate-errors-spki-list=" + spki},
+		},
+		SingleInstance: &application.SingleInstanceOptions{UniqueID: desktopInstanceID(cfg.origin()), OnSecondInstanceLaunch: func(application.SecondInstanceData) { shell.show() }},
+		RawMessageHandler: func(window application.Window, message string, info *application.OriginInfo) {
+			if shell.window == nil || window.ID() != shell.window.ID() || info == nil || !trustedDesktopSource(info.Origin, info.TopOrigin, cfg.origin()) {
+				return
+			}
+			if strings.HasPrefix(message, "hufu:external:") {
+				openDesktopExternal(strings.TrimPrefix(message, "hufu:external:"), cfg.origin())
+				return
+			}
+			switch message {
+			case "hufu:window:minimise":
+				window.Minimise()
+			case "hufu:window:maximise":
+				window.ToggleMaximise()
+			case "hufu:window:close":
+				window.Hide()
+			case "hufu:window:drag":
+				window.HandleMessage("wails:drag")
+			}
+		},
+		ShouldQuit: func() bool {
+			if shell.drained.Load() {
+				return true
+			}
+			shell.requestQuit()
+			return false
+		},
+		OnShutdown: func() {
+			shell.quitting.Store(true)
+			if !shell.drained.Load() {
+				_ = shell.drain()
+			}
+			close(shell.stop)
+		},
+		ErrorHandler: func(error) {
+			nativeNotice("Hufu 桌面启动失败", "无法创建 WebView2 窗口。请检查运行时与用户配置目录，或使用 --web 模式。", 0x10)
+		},
+	})
+	shell.app = app
+	if !webView2Check(app) {
+		return ErrWebView2Missing
+	}
+	shell.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name: "main", Title: "Hufu 管理控制台", URL: strings.TrimRight(cfg.AdminURL, "/") + "/?host=desktop",
+		Width: 1180, Height: 800, MinWidth: 720, MinHeight: 500, Frameless: true,
+		BackgroundColour: application.RGBA{Red: 246, Green: 247, Blue: 250, Alpha: 255},
+		Windows:          application.WindowsWindow{Theme: application.SystemDefault, PasswordAutosaveEnabled: false, GeneralAutofillEnabled: false},
+		DevToolsEnabled:  false, DefaultContextMenuDisabled: true,
+	})
+	keepResizeFrame(shell.window)
+	shell.window.OnWindowEvent(events.Windows.WebViewNavigationCompleted, func(*application.WindowEvent) {
+		// External HTTPS pages do not load Wails' asset-server runtime.js. The native navigation
+		// event can release ExecJS safely; the script independently checks the exact Admin origin.
+		shell.window.HandleMessage("wails:runtime:ready")
+		shell.window.ExecJS(desktopBootstrap(cfg.origin()))
+	})
+	shell.window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if !shell.drained.Load() {
+			event.Cancel()
+			shell.window.Hide()
+		}
+	})
+	shell.installTray()
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		shell.refreshTray()
+		go shell.pollTray()
+		if cfg.Context != nil {
+			go func() {
+				select {
+				case <-cfg.Context.Done():
+					shell.requestQuit()
+				case <-shell.stop:
+				}
+			}()
+		}
+	})
+	e := app.Run()
+	// Some Windows exit paths return while others terminate after OnShutdown. Drain is idempotent.
+	if !shell.drained.Load() {
+		_ = shell.drain()
+	}
+	if !awaitWebView2Profile(context.Background(), func() bool { return webView2Free(profile) }, 5*time.Second) {
+		return errors.New("desktop closed; WebView2 profile is still releasing")
+	}
+	shell.mu.Lock()
+	defer shell.mu.Unlock()
+	if e != nil {
+		return errors.New("desktop application stopped unexpectedly")
+	}
+	return shell.quitErr
+}
+func (s *desktopShell) show() {
+	if s.window == nil {
+		return
+	}
+	s.window.Show()
+	s.window.UnMinimise()
+	s.window.Focus()
+}
+func (s *desktopShell) drain() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.drained.Load() {
+		return s.quitErr
+	}
+	if s.cfg.OnQuit != nil {
+		if e := s.cfg.OnQuit(); e != nil {
+			s.quitErr = errors.New("runtime did not finish graceful shutdown")
+			return s.quitErr
+		}
+	}
+	s.quitErr = nil
+	s.drained.Store(true)
+	return nil
+}
+func (s *desktopShell) requestQuit() {
+	if !s.quitting.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		if e := s.drain(); e != nil {
+			s.quitting.Store(false)
+			nativeNotice("Hufu 暂未退出", "活跃连接尚未完成排空。服务继续运行，请稍后重试退出。", 0x10)
+			return
+		}
+		s.app.Quit()
+	}()
+}

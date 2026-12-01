@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f4f6">
+  <title>虎符 · 管理控制台</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body class="web side-nav">
+  <header class="top" style="--wails-draggable:drag">
+    <button class="icon side-toggle" id="sideToggle" type="button" aria-label="切换侧栏" aria-expanded="true" style="--wails-draggable:no-drag">☰</button>
+    <a class="brand" href="#overview" aria-label="虎符控制台首页" style="--wails-draggable:no-drag">
+      <span class="brand-mark" aria-hidden="true">虎</span><span>虎符</span><span class="brand-en">HUFU CONTROL</span>
+    </a>
+    <nav class="seg" id="topNav" aria-label="主导航" style="--wails-draggable:no-drag">
+      <span class="thumb" aria-hidden="true"></span>
+      <button type="button" data-view="overview" class="on" aria-current="page">概览</button>
+      <button type="button" data-view="devices">设备</button>
+      <button type="button" data-view="providers">上游与授权</button>
+      <button type="button" data-view="audit">审计</button>
+      <button type="button" data-view="settings">设置</button>
+    </nav>
+    <div class="top-actions" style="--wails-draggable:no-drag">
+      <span class="api-status" id="apiStatus"><i class="led" aria-hidden="true"></i><span>连接中</span></span>
+      <button class="icon" id="themeQuick" type="button" aria-label="切换主题" title="切换主题">◐</button>
+      <button class="icon" id="logoutButton" type="button" hidden>退出</button>
+      <div class="wincap" id="wincap" aria-label="窗口控制">
+        <button type="button" data-window-action="minimise" aria-label="最小化" title="最小化">&#xE921;</button>
+        <button type="button" data-window-action="maximise" aria-label="最大化" title="最大化">&#xE922;</button>
+        <button type="button" data-window-action="close" aria-label="关闭" title="关闭">&#xE8BB;</button>
+      </div>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="side" aria-label="侧边导航">
+    <div class="side-top"><span class="side-overline">控制中心</span></div>
+    <nav class="side-scroll" id="sideNav">
+      <span class="nav-gl">管理</span>
+      <button type="button" data-view="overview" class="on" aria-current="page"><span class="nav-ic">⌂</span><span>概览与熔断</span><span class="nav-count" id="sidePending" hidden>0</span></button>
+      <button type="button" data-view="devices"><span class="nav-ic">▤</span><span>设备管理</span></button>
+      <span class="nav-gl">访问控制</span>
+      <button type="button" data-view="providers"><span class="nav-ic">◇</span><span>上游与授权</span></button>
+      <button type="button" data-view="audit"><span class="nav-ic">≋</span><span>审计与凭据</span></button>
+    </nav>
+    <div class="side-foot">
+      <button type="button" class="side-gw" id="sideGateway"><i class="led" aria-hidden="true"></i><span>网关状态</span><span class="grow"></span><b id="sideGatewayState">—</b></button>
+      <button type="button" data-view="settings" class="side-settings"><span class="nav-ic">⚙</span><span>系统设置</span></button>
+      <div class="side-meta"><span class="brand-mark small">虎</span><span>Hufu Admin</span><span class="grow"></span><span class="version" id="sideVersion">v0.1</span></div>
+    </div>
+  </aside>
+
+  <nav class="mobile-tabs" id="mobileTabs" aria-label="移动端主导航">
+    <button type="button" data-view="overview" class="on" aria-current="page"><span>⌂</span><small>概览</small></button>
+    <button type="button" data-view="devices"><span>▤</span><small>设备</small></button>
+    <button type="button" data-view="providers"><span>◇</span><small>授权</small></button>
+    <button type="button" data-view="audit"><span>≋</span><small>审计</small></button>
+    <button type="button" data-view="settings"><span>⚙</span><small>设置</small></button>
+  </nav>
+
+  <div class="global-banner" id="killBanner" role="alert" hidden><span class="status-x" aria-hidden="true">!</span><strong>全局熔断已开启</strong><span>新授权与活跃代理流均已阻断</span></div>
+  <main class="app-main" id="appMain">
+    <section class="view" id="view-overview" data-page="overview" aria-labelledby="overviewTitle">
+      <header class="view-head"><div><p class="eyebrow">CONTROL PLANE / OVERVIEW</p><h1 id="overviewTitle">概览与熔断</h1><p class="view-subtitle">受管设备、授权与服务健康状态</p></div><span class="updated-at" id="overviewUpdated">—</span></header>
+      <section class="gwcard" aria-labelledby="gatewayTitle">
+        <div class="gwcard-main">
+          <div class="gw-emblem" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div class="gw-copy"><span class="eyebrow">SECURE GATEWAY</span><h2 id="gatewayTitle">虎符业务隧道</h2><p><span class="led" id="gatewayLed"></span><span id="gatewayStatus">读取服务状态…</span><span class="sep-dot">·</span><code id="gatewayPort">:443</code></p></div>
+        </div>
+        <div class="gw-details">
+          <div class="gw-detail"><span class="detail-label">管理入口</span><code class="copyable" id="adminOrigin">—</code></div>
+          <div class="gw-detail"><span class="detail-label">管理入口证书指纹（浏览器）</span><code class="copyable fingerprint" id="adminSpkiFingerprint">未提供</code><button type="button" class="text copy-button" id="copyAdminSpki" disabled>复制管理入口指纹</button></div>
+          <div class="gw-detail"><span class="detail-label">客户端信任指纹（hufu trust add 用）</span><code class="copyable fingerprint" id="spkiFingerprint">未提供</code><button type="button" class="text copy-button" id="copyTrust" disabled>复制信任命令</button></div>
+          <div class="snip-wrap" id="trustSnippet" hidden><code class="copyable" id="trustCommand"></code><span>仅包含公钥指纹，可粘贴到受信任客户端</span></div>
+        </div>
+      </section>
+      <section class="led-strip" id="overviewMetrics" aria-label="网关指标">
+        <div class="blk"><span class="k">活跃设备</span><strong class="v" id="metricDevices">—</strong><span class="sub">当前在线</span></div>
+        <div class="blk"><span class="k">待审批请求</span><strong class="v" id="metricPending">—</strong><span class="sub">需管理员处理</span></div>
+        <div class="blk"><span class="k">活跃短票</span><strong class="v" id="metricCredentials">—</strong><span class="sub">有效期内</span></div>
+        <div class="blk"><span class="k">今日放行</span><strong class="v ok" id="metricAllow">—</strong><span class="sub">ALLOW</span></div>
+        <div class="blk"><span class="k">今日拒绝</span><strong class="v bad" id="metricDeny">—</strong><span class="sub">DENY</span></div>
+      </section>
+      <section class="security-card" aria-labelledby="killTitle">
+        <div class="security-symbol" aria-hidden="true">!</div>
+        <div class="security-copy"><span class="eyebrow">EMERGENCY CONTROL</span><h2 id="killTitle">全局紧急熔断</h2><p id="killDescription">开启后将阻断所有新授权，并中断活跃代理流。操作需要管理员重新验证。</p></div>
+        <span class="pill" id="killState">状态读取中</span>
+        <button type="button" class="button danger" id="killToggle" disabled>更改熔断状态</button>
+      </section>
+      <section class="activity-section">
+        <div class="section-head"><div><p class="eyebrow">RECENT ACTIVITY</p><h2>最近审计活动</h2></div><button type="button" class="text" data-navigate="audit">查看审计 <span aria-hidden="true">→</span></button></div>
+        <div class="activity list" id="overviewActivity"><p class="empty-state">正在读取安全审计…</p></div>
+      </section>
+    </section>
+
+    <section class="view" id="view-devices" data-page="devices" aria-labelledby="devicesTitle" hidden>
+      <header class="view-head"><div><p class="eyebrow">IDENTITY / DEVICE TRUST</p><h1 id="devicesTitle">设备管理</h1><p class="view-subtitle">审批设备身份，并管理其连接状态与信任周期</p></div><button class="button subtle" id="refreshDevices">刷新列表</button></header>
+      <section class="discovery-card" id="pendingCard"><div class="section-head"><div><p class="eyebrow">BINDING REQUESTS</p><h2>待审批绑定</h2></div><span class="pill amber" id="pendingCount">0 项</span></div><p class="hint">审批只激活设备身份，默认不会授予任何资源权限。通过后请前往「上游与授权」配置 ACL。</p><div class="list" id="pendingList"><p class="empty-state">正在读取待审批请求…</p></div></section>
+      <section class="device-section"><div class="section-head"><div><p class="eyebrow">TRUSTED DEVICES</p><h2>已接入设备</h2></div><label class="search-box"><span aria-hidden="true">⌕</span><input type="search" id="deviceSearch" placeholder="搜索名称或指纹" autocomplete="off" aria-label="搜索设备"></label></div><div class="list" id="deviceList"><p class="empty-state">正在读取设备列表…</p></div></section>
+      <p class="support-note" id="deviceRouteNote" hidden>当前后端尚未启用此状态操作路由。</p>
+    </section>
+
+    <section class="view" id="view-providers" data-page="providers" aria-labelledby="providersTitle" hidden>
+      <header class="view-head"><div><p class="eyebrow">UPSTREAMS / EXPLICIT ALLOW-LIST</p><h1 id="providersTitle">上游与授权</h1><p class="view-subtitle">上游凭据留在服务端；只有显式 ACL 规则可以放行资源</p></div></header>
+      <div class="warm-tabs inner-tabs" role="tablist" aria-label="上游与授权视图"><button type="button" role="tab" id="providersTab" aria-selected="true" aria-controls="providersPanel" data-inner="providers">上游平台</button><button type="button" role="tab" id="policiesTab" aria-selected="false" aria-controls="policiesPanel" data-inner="policies">资源授权</button></div>
+      <section class="inner-panel" id="providersPanel" role="tabpanel" aria-labelledby="providersTab">
+        <div class="section-head"><div><p class="eyebrow">REGISTERED ORIGINS</p><h2>已配置上游</h2></div><button type="button" class="button primary" id="addProvider">＋ 添加上游</button></div>
+        <p class="hint">Origin 由管理员配置并固定。凭据只写入服务端，不提供查看、复制或导出入口。</p>
+        <div class="list" id="providerList"><p class="empty-state">正在读取上游列表…</p></div>
+      </section>
+      <section class="inner-panel" id="policiesPanel" role="tabpanel" aria-labelledby="policiesTab" hidden>
+        <div class="section-head"><div><p class="eyebrow">DEFAULT DENY / LEAST PRIVILEGE</p><h2>显式资源授权</h2></div><button type="button" class="button primary" id="addPolicy">＋ 添加规则</button></div>
+        <p class="hint">Read 与 write 独立授权；批准设备不会自动创建策略，也不会继承写权限。</p>
+        <div class="policy-filters"><label>设备<select id="policyDeviceFilter"><option value="">全部设备</option></select></label><label>上游<select id="policyProviderFilter"><option value="">全部上游</option></select></label></div>
+        <div class="list" id="policyList"><p class="empty-state">正在读取授权规则…</p></div>
+      </section>
+    </section>
+
+    <section class="view" id="view-audit" data-page="audit" aria-labelledby="auditTitle" hidden>
+      <header class="view-head"><div><p class="eyebrow">AUDIT / CREDENTIAL LIFECYCLE</p><h1 id="auditTitle">审计与活跃凭据</h1><p class="view-subtitle">只读审计记录；不记录请求认证头或正文</p></div><div class="export-actions"><button class="button subtle" id="exportAuditJSON">导出 JSON</button><button class="button subtle" id="exportAuditCSV">导出 CSV</button></div></header>
+      <section class="audit-filters list" aria-label="审计筛选"><label>决策<select id="auditDecision"><option value="">全部决策</option><option>ALLOW</option><option>DENY</option><option>ERROR</option></select></label><label>设备<input id="auditDevice" type="search" placeholder="设备 ID" autocomplete="off"></label><label>Provider<input id="auditProvider" type="search" placeholder="Provider ID" autocomplete="off"></label><label>开始时间<input id="auditFrom" type="datetime-local"></label><label>结束时间<input id="auditTo" type="datetime-local"></label><button type="button" class="button subtle" id="applyAuditFilters">应用筛选</button></section>
+      <section class="section-head audit-head"><div><p class="eyebrow">ACCESS LEDGER</p><h2>访问审计</h2></div><span class="live-status" id="sseStatus"><i class="led" aria-hidden="true"></i>连接中</span></section>
+      <div class="activity list" id="auditList"><p class="empty-state">正在读取审计记录…</p></div>
+      <section class="credential-section"><div class="section-head"><div><p class="eyebrow">SHORT-LIVED ACCESS</p><h2>活跃凭据台账</h2></div><button type="button" class="button subtle" id="refreshCredentials">刷新台账</button></div><p class="hint">仅显示凭据状态与剩余 TTL；不展示令牌或可重放句柄。</p><div class="list" id="credentialList"><p class="empty-state">正在读取凭据台账…</p></div></section>
+    </section>
+
+    <section class="view" id="view-settings" data-page="settings" aria-labelledby="settingsTitle" hidden>
+      <header class="view-head"><div><p class="eyebrow">CONTROL PLANE / PREFERENCES</p><h1 id="settingsTitle">系统设置</h1><p class="view-subtitle">安全、网络、外观与服务信息</p></div></header>
+      <div class="warm-tabs settings-tabs" role="tablist" aria-label="系统设置"><button type="button" role="tab" data-setting="security" aria-selected="true">Security</button><button type="button" role="tab" data-setting="network" aria-selected="false">Network</button><button type="button" role="tab" data-setting="appearance" aria-selected="false">Appearance</button><button type="button" role="tab" data-setting="about" aria-selected="false">About</button></div>
+      <section class="settings-panel" id="settings-security" role="tabpanel"><div class="list prefs">
+        <div class="row pref"><div class="who"><div class="name">管理员安全</div><div class="sub">密码更新和高危操作都需要最近一次管理员复核</div></div><span class="pill">会话受保护</span></div>
+        <div class="row pref"><div class="who"><div class="name">Passkey</div><div class="sub" id="passkeyReason">检查服务端是否配置 Passkey…</div></div><span class="pill" id="passkeyStatus">—</span></div>
+        <div class="row pref"><div class="who"><div class="name">会话凭据</div><div class="sub">HttpOnly、Secure、SameSite=Strict；此处不显示 Cookie 值</div></div></div>
+        <form class="row pref settings-auth-form" id="adminAuthForm"><label class="who" for="newAdminPassword"><span class="name">更新管理员密码</span><span class="sub">密码仅通过安全请求提交，保存后立即清空</span></label><input id="newAdminPassword" type="password" autocomplete="new-password" placeholder="新密码" required><button type="submit" class="button subtle">保存</button></form>
+        <div class="row pref"><div class="who"><div class="name">TOTP 绑定 / 轮换</div><div class="sub" id="totpStatus">读取安全状态…</div></div><button type="button" class="button subtle" id="manageTotp">管理能力状态</button></div>
+        <div class="row pref"><div class="who"><div class="name">Passkey 管理</div><div class="sub">注册与移除需要服务端提供管理能力；登录可使用已配置的 Passkey</div></div><button type="button" class="button subtle" id="managePasskey">管理能力状态</button></div>
+        <div class="row pref"><div class="who"><div class="name">KEK 来源（只读）</div><div class="sub">仅展示来源类型，不展示密钥材料</div></div><code id="kekSource">—</code></div>
+      </div><div class="section-head session-head"><h2>会话列表</h2><span class="hint">当前会话可退出；跨会话强制登出等待服务端能力</span></div><div class="list" id="sessionList"><p class="empty-state">读取会话…</p></div></section>
+      <section class="settings-panel" id="settings-network" role="tabpanel" hidden><div class="list prefs"><div class="row pref"><div class="who"><div class="name">管理监听</div><div class="sub">HTTPS 管理入口状态</div></div><code id="networkOrigin">—</code></div><div class="row pref"><div class="who"><div class="name">业务隧道端口</div><div class="sub">只读展示，修改需服务端策略</div></div><code id="networkTunnel">:443</code></div><div class="row pref"><div class="who"><div class="name">允许私网段</div><div class="sub">由管理员服务配置；本页不启用任意目标</div></div><span class="pill">服务端管理</span></div></div></section>
+      <section class="settings-panel" id="settings-appearance" role="tabpanel" hidden><div class="list prefs">
+        <div class="row pref"><div class="who"><div class="name">外观主题</div><div class="sub">跟随系统、浅色或深色</div></div><div class="seg-control" role="group" aria-label="外观主题"><button type="button" data-theme-choice="system">System</button><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button></div></div>
+        <div class="row pref"><div class="who"><div class="name">高对比度</div><div class="sub">提高边界、焦点与状态标签对比</div></div><label class="switch"><input id="highContrast" type="checkbox"><span aria-hidden="true"></span><span class="sr-only">高对比度</span></label></div>
+        <div class="row pref"><div class="who"><div class="name">减少动效</div><div class="sub">尊重系统偏好并可手动启用</div></div><label class="switch"><input id="reducedMotion" type="checkbox"><span aria-hidden="true"></span><span class="sr-only">减少动效</span></label></div>
+        <div class="row pref"><div class="who"><div class="name">语言</div><div class="sub">控制台语言</div></div><div class="seg-control"><button type="button" class="on">简体中文</button><button type="button" disabled title="后续版本提供">English</button></div></div>
+      </div></section>
+      <section class="settings-panel" id="settings-about" role="tabpanel" hidden><div class="list prefs"><div class="row pref"><div class="who"><div class="name">虎符管理控制台</div><div class="sub">服务端控制面 · 默认拒绝访问控制</div></div><span class="pill" id="aboutVersion">—</span></div><div class="row pref"><div class="who"><div class="name">开源许可</div><div class="sub" id="aboutLicense">读取许可信息…</div></div></div><div class="row pref"><div class="who"><div class="name">服务端公钥指纹</div><div class="sub">用于设备信任登记；不是上游凭据</div></div><code class="copyable" id="aboutFingerprint">未配置</code></div><div class="row pref"><div class="who"><div class="name">运行模式</div><div class="sub">Web 管理入口</div></div><code id="aboutMode">—</code></div></div></section>
+    </section>
+  </main>
+
+  <section class="login-screen" id="loginScreen" aria-labelledby="loginTitle" hidden>
+    <div class="login-card">
+      <div class="login-mark">虎</div><p class="eyebrow">HUFU ADMIN / SECURE SIGN-IN</p><h1 id="loginTitle">管理员登录</h1><p class="view-subtitle">使用管理员密码与 TOTP 进行身份验证</p>
+      <form id="loginForm" autocomplete="on"><label>用户名<input id="loginUsername" name="username" autocomplete="username" required></label><label>管理员密码<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label><label>TOTP 验证码<input id="loginTotp" name="totp" type="password" inputmode="numeric" autocomplete="one-time-code" required></label><button type="submit" class="button primary full-width">安全登录</button></form>
+      <button type="button" class="text passkey-button" id="passkeyLogin">使用 Passkey</button><p class="login-message" id="loginMessage" role="status" aria-live="polite"></p>
+      <p class="login-security">所有管理写操作均校验同源 Origin 与 CSRF Token</p>
+    </div>
+  </section>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-scrim" data-modal-close="true"></div>
+    <section class="dialog framed" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <header class="ehead"><div><p class="eyebrow" id="modalEyebrow">CONFIRM ACTION</p><h2 id="modalTitle">确认操作</h2></div><button type="button" class="icon" id="modalClose" aria-label="关闭">×</button></header>
+      <form id="modalForm"><div class="ebody" id="modalBody"></div><footer class="bar"><span class="grow"></span><button type="button" class="button subtle" data-modal-close="true">取消</button><button type="submit" class="button primary" id="modalSubmit">确认</button></footer></form>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

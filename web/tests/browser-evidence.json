@@ -1,0 +1,51 @@
+{
+  "task": "M3-02 / task-18",
+  "target": "https://127.0.0.1:19803/",
+  "fixture": "TestConsolePreviewServer: web.Assets + random-port httptest HTTP/TLS + synthetic in-memory C9 responses",
+  "production_hufud_mount_verified": false,
+  "screenshots": [
+    {"path":"docs/internal/m3-02-light-1920-final.png","width":1920,"height":1080,"theme":"light","sha256":"8803745bfaade035f451c6d147a65faf80acb90fcd7c2a2930bb1e119cc01882"},
+    {"path":"docs/internal/m3-02-dark-1920-final.png","width":1920,"height":1080,"theme":"dark","sha256":"01cf145d0ee263ca8f1e66dbd5eb15bbbb8e177ef88e2b51e4f95e651b937776"},
+    {"path":"docs/internal/m3-02-light-390-final.png","width":390,"height":844,"theme":"light","sha256":"e57f6e42c3e53ee4d4abd7901c19a0523ade3bbe23438f1f407b96701c93b33a"},
+    {"path":"docs/internal/m3-02-dark-390-final.png","width":390,"height":844,"theme":"dark","sha256":"1bb204184e22b72b1984b4d8301c14176bf38a445b6c46ff1db9375ed64e8d85"}
+  ],
+  "write_only_flow": {
+    "input_snapshot": "s4 / 3f497e904f06bd52",
+    "trusted_fill_action": "33914c07-54b1-4bbd-8d2e-b404914b5834",
+    "trusted_submit_action": "1bf30df1-9b93-4cb2-8da6-0757b52b366e",
+    "dom_readback_action": "f283e175-3d4c-4aaf-aef6-2ae8e5eb3100",
+    "provider_put_request_id": "37444.823",
+    "provider_put_status": 204,
+    "provider_get_request_id": "37444.824",
+    "provider_get_status": 200,
+    "password_input_type": "password",
+    "modal_closed_after_save": true,
+    "all_password_values_empty_after_save": true,
+    "canary_present_in_dom": false,
+    "canary_present_in_response": false,
+    "sensitive_response_keys": [],
+    "configured_state": true,
+    "masked_status_shown": true,
+    "network_detail_action": "b4ab1f49-e457-4e38-afa3-1d1e1c292009",
+    "network_capture_limit": "Focused requests retained; the bounded global stream had event eviction/import-partial. This is not a claim of complete network-history coverage. The GET JSON was additionally checked in-page before capture redaction."
+  },
+  "other_observations": {
+    "secure_csrf_cookie_present_over_tls": true,
+    "native_sse_last_event_id_observed": "event-235",
+    "devices_rendered_rows": 2,
+    "audit_rendered_rows": 2,
+    "credentials_501_friendly_unavailable": true,
+    "settings_rendered_rows": 19,
+    "system_theme_resolved_to_light": true,
+    "high_contrast_dataset": "high",
+    "reduced_motion_dataset": "reduced",
+    "simulated_desktop_bridge_classes": {"html_win":true,"body_window":true},
+    "web_fallback_body_class": true,
+    "host_and_view_readback_action": "c2f7f37e-9f61-414b-81e7-1c7376ae14b9",
+    "narrow_metric_strip_height_css_px": 239.921875,
+    "narrow_document_horizontal_overflow": false,
+    "actual_windows_native_shell_tested": false
+  },
+  "capability_gaps": ["TOTP provisioning/rotation management routes absent from frozen C9", "Passkey enrollment/deletion management routes absent from frozen C9", "Cross-session forced logout and independent session-list routes absent from frozen C9"],
+  "coverage": "Frontend + embedded static bundle + in-memory contract fixture. Production backend handlers and hufud startup/mount are NOT RUN."
+}
