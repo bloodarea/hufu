@@ -49,3 +49,7 @@ tmp/
 
 # Go build cache & temp (project-local, keeps C: free)
 .gocache/
+
+# Windows reserved device name artifacts (CON/NUL/etc) cannot be removed via
+# POSIX tools on some FS; they are never real project files.
+CON
