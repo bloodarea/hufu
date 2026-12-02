@@ -49,6 +49,8 @@
 
 ## 实时审计
 
-SSE 地址为 `/api/v1/events`，公开事件结构为 `AuditEvent{id,time,kind,outcome}`。它是实时通知，不是凭据传输通道；客户端可通过 Last-Event-ID 续传。慢消费者使用有界缓冲，必要时重新查询持久化审计，不把实时通知当成完整审计库替代品。
+SSE 地址为 `/api/v1/events`，公开事件结构为 `AuditEvent{id,time,kind,outcome,correlation_id?}`。`correlation_id` 是服务端为每次请求生成的关联标识，随事件一并下发，用于在审计台账中定位同一请求的完整记录；没有可关联值时该字段省略。它是服务端生成的元数据，客户端不能提供或覆盖。该结构是实时通知，不是凭据传输通道；客户端可通过 Last-Event-ID 续传。慢消费者使用有界缓冲，必要时重新查询持久化审计，不把实时通知当成完整审计库替代品。
+
+`GET /api/v1/audit` 的每条记录在 `id`、`time`、`kind`、`outcome` 之外还返回 `correlation_id`、`resource`、`reason`、`latency_ms`、`bytes_in`、`bytes_out`，供控制台展开查看；这些字段同样经过脱敏。
 
 审计记录只追加，数据库触发器拒绝 UPDATE/DELETE；控制台不提供批量删除。高权限业务变更与审计同事务提交，审计写失败时业务写入失败。不要将认证头、密码、TOTP 种子或短票粘贴到审计原因、资源名称及其它自由文本中。
