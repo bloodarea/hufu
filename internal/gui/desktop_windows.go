@@ -11,7 +11,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -91,7 +93,7 @@ func runDesktop(cfg DesktopConfig, profile string) error {
 			WebviewUserDataPath: profile, DisableQuitOnLastWindowClosed: true,
 			// This keyed exception trusts only the live Admin public key, unlike
 			// a global certificate-error bypass. Other keys retain normal PKI checks.
-			AdditionalBrowserArgs: []string{"--ignore-certificate-errors-spki-list=" + spki},
+			AdditionalBrowserArgs: desktopBrowserArgs(spki),
 		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: desktopInstanceID(cfg.origin()), OnSecondInstanceLaunch: func(application.SecondInstanceData) { shell.show() }},
 		RawMessageHandler: func(window application.Window, message string, info *application.OriginInfo) {
@@ -220,4 +222,18 @@ func (s *desktopShell) requestQuit() {
 		}
 		s.app.Quit()
 	}()
+}
+
+// desktopBrowserArgs builds the WebView2 command line. It always installs the
+// keyed SPKI exception; the remote-debugging port is opt-in through
+// HUFU_DESKTOP_DEBUG_PORT so automated verification can observe the console
+// without weakening TLS behaviour for normal users.
+func desktopBrowserArgs(spki string) []string {
+	args := []string{"--ignore-certificate-errors-spki-list=" + spki}
+	if port := os.Getenv("HUFU_DESKTOP_DEBUG_PORT"); port != "" {
+		if value, err := strconv.Atoi(port); err == nil && value > 0 && value <= 65535 {
+			args = append(args, "--remote-debugging-port="+port)
+		}
+	}
+	return args
 }

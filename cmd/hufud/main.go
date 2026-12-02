@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -77,6 +78,16 @@ func newAdminCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The parent disables flag parsing so sub-commands keep their own
+			// argument shape. That means a delegated --data-dir would otherwise
+			// reach the child unparsed and be rejected, so accept it here and
+			// apply it before the datastore and KEK are opened.
+			value, remaining := adminDataDirArg(args)
+			args = remaining
+			if value != "" {
+				cfg.DataDir = value
+				cfg.DatabasePath = ""
+			}
 			r, err := runtime.OpenControlPlane(cmd.Context(), cfg)
 			if err != nil {
 				return err
@@ -117,4 +128,20 @@ func serve(parent context.Context, cfg runtime.Config, webMode bool) error {
 		err = nil
 	}
 	return errors.Join(err, shutdownErr)
+}
+
+// adminDataDirArg extracts `--data-dir` from the delegated admin arguments and
+// removes it, so the sub-command never receives a flag it does not define.
+func adminDataDirArg(args []string) (string, []string) {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--data-dir" && i+1 < len(args):
+			value := args[i+1]
+			return value, append(append([]string{}, args[:i]...), args[i+2:]...)
+		case strings.HasPrefix(args[i], "--data-dir="):
+			value := strings.TrimPrefix(args[i], "--data-dir=")
+			return value, append(append([]string{}, args[:i]...), args[i+1:]...)
+		}
+	}
+	return "", args
 }
