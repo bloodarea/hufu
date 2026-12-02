@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bloodarea/hufu/internal/admin"
 	"github.com/bloodarea/hufu/internal/audit"
 )
 
@@ -147,20 +146,34 @@ func (r *Runtime) getAudit(w http.ResponseWriter, req *http.Request) {
 		limit = parsed
 	}
 	args = append(args, limit)
-	rows, err := r.db.QueryContext(req.Context(), `SELECT id,ts,action,decision FROM audit_logs WHERE `+where+` ORDER BY `+normalizedTS+` DESC,id DESC LIMIT ?`, args...)
+	rows, err := r.db.QueryContext(req.Context(), `SELECT id,ts,action,decision,correlation_id,resource,reason,latency_ms,bytes_in,bytes_out FROM audit_logs WHERE `+where+` ORDER BY `+normalizedTS+` DESC,id DESC LIMIT ?`, args...)
 	if err != nil {
 		adminError(w, 503, "audit_unavailable")
 		return
 	}
 	defer rows.Close()
-	events := make([]admin.AuditEvent, 0)
+	events := make([]auditRowView, 0)
 	for rows.Next() {
-		var event audit.Event
-		if rows.Scan(&event.ID, &event.TS, &event.Action, &event.Decision) != nil {
+		var id, ts int64
+		var action, decision, correlationID, resource, reason string
+		var latency, bytesIn, bytesOut int64
+		if rows.Scan(&id, &ts, &action, &decision, &correlationID, &resource, &reason, &latency, &bytesIn, &bytesOut) != nil {
 			adminError(w, 503, "audit_unavailable")
 			return
 		}
-		events = append(events, adminAuditProjection(event, ""))
+		projected := adminAuditProjection(audit.Event{ID: id, TS: ts, Action: action, Decision: decision}, "")
+		events = append(events, auditRowView{
+			ID:            projected.ID,
+			Time:          projected.Time,
+			Kind:          projected.Kind,
+			Outcome:       projected.Outcome,
+			CorrelationID: audit.Redact(correlationID),
+			Resource:      audit.Redact(resource),
+			Reason:        audit.Redact(reason),
+			LatencyMS:     latency,
+			BytesIn:       bytesIn,
+			BytesOut:      bytesOut,
+		})
 	}
 	if rows.Err() != nil {
 		adminError(w, 503, "audit_unavailable")

@@ -99,7 +99,7 @@ function auditRows(id, events) {
     main.append(node('span', 'call-title', event.kind ?? event.action ?? '审计事件'), node('span', 'call-meta', `${event.device_id ?? '—'} / ${event.provider_id ?? '—'}`));
     summary.append(node('i', 'call-kind ' + String(event.outcome ?? event.decision).toLowerCase()), main, badge(event.outcome ?? event.decision ?? '—'), node('span', 'call-time', date(event.time ?? event.created_at)));
     const detail = node('div', 'call-details');
-    for (const [key, label] of [['id', '事件 ID'], ['resource', '资源'], ['reason', '原因'], ['latency_ms', '耗时 ms'], ['bytes_in', '接收字节'], ['bytes_out', '发送字节']]) if (event[key] !== undefined) detail.append(node('span', '', `${label}：${event[key]}`));
+    for (const [key, label] of [['id', '事件 ID'], ['correlation_id', '关联 ID'], ['resource', '资源'], ['reason', '原因'], ['latency_ms', '耗时 ms'], ['bytes_in', '接收字节'], ['bytes_out', '发送字节']]) if (event[key] !== undefined) detail.append(node('span', '', `${label}：${event[key]}`));
     item.append(summary, detail); return item;
   }));
 }
@@ -228,7 +228,8 @@ function openEvents() {
   source.addEventListener('audit', event => {
     try {
       const value = JSON.parse(event.data);
-      if (!['id', 'time', 'kind', 'outcome'].every(key => typeof value[key] === 'string') || Object.keys(value).some(key => !['id', 'time', 'kind', 'outcome'].includes(key))) return;
+      if (!['id', 'time', 'kind', 'outcome'].every(key => typeof value[key] === 'string') || Object.keys(value).some(key => !['id', 'time', 'kind', 'outcome', 'correlation_id'].includes(key))) return;
+      if (value.correlation_id !== undefined && typeof value.correlation_id !== 'string') return;
       if (event.lastEventId && event.lastEventId !== value.id) return;
       const filterActive = ['auditDecision', 'auditDevice', 'auditProvider', 'auditFrom', 'auditTo'].some(id => $(id).value);
       if (filterActive) { clearTimeout(openEvents.reload); openEvents.reload = setTimeout(() => safely(loadAudit), 250); return; }

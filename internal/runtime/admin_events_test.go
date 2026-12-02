@@ -104,12 +104,19 @@ func TestAdminWireC4DenyCommitsAndStreamsC9Projection(t *testing.T) {
 		if strings.HasPrefix(line, "data: ") {
 			raw := []byte(strings.TrimSpace(strings.TrimPrefix(line, "data: ")))
 			var fields map[string]any
-			if json.Unmarshal(raw, &fields) != nil || len(fields) != 4 {
+			// C9 v1.2 adds the server-generated correlation_id; anything else is
+			// still a schema leak, so the allow-list stays explicit.
+			if json.Unmarshal(raw, &fields) != nil || len(fields) < 4 || len(fields) > 5 {
 				t.Fatal("SSE leaked raw audit schema")
 			}
 			for _, key := range []string{"id", "time", "kind", "outcome"} {
 				if _, ok := fields[key].(string); !ok {
 					t.Fatalf("missing safe C9 string field %s", key)
+				}
+			}
+			if correlation, ok := fields["correlation_id"]; ok {
+				if _, isString := correlation.(string); !isString {
+					t.Fatal("correlation_id must be a string when present")
 				}
 			}
 			if json.Unmarshal(raw, &event) != nil {

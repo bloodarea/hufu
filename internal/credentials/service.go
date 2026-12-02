@@ -53,13 +53,14 @@ func (a *ACL) Evaluate(ctx context.Context, request authz.Request) (authz.Decisi
 		recordedDecision = "ERROR"
 	}
 	event := AuditRecord{
-		At:         a.now(),
-		DeviceID:   request.DeviceID,
-		ProviderID: request.ProviderID,
-		Action:     request.Method,
-		Resource:   string(decision.Resource),
-		Decision:   recordedDecision,
-		Reason:     string(decision.Reason),
+		At:            a.now(),
+		DeviceID:      request.DeviceID,
+		ProviderID:    request.ProviderID,
+		Action:        request.Method,
+		Resource:      string(decision.Resource),
+		Decision:      recordedDecision,
+		Reason:        string(decision.Reason),
+		CorrelationID: request.CorrelationID,
 	}
 	if err := a.sink.Record(ctx, event); err != nil {
 		return authz.Decision{Reason: authz.SourceError}, fmt.Errorf("credentials: record access decision: %w", err)

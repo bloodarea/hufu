@@ -85,6 +85,10 @@ type Request struct {
 	RawPath    string
 	RawQuery   string
 	Headers    http.Header
+	// CorrelationID ties one request to its audit trail. It is server-generated
+	// metadata only: it never participates in authorization and clients cannot
+	// supply it, so it must not be read when deciding allow/deny.
+	CorrelationID string
 }
 
 // Decision is denied unless Allowed is true. Routing data is set only on allow.

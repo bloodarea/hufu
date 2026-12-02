@@ -204,7 +204,7 @@ func (r *Runtime) serveProxyStream(ctx context.Context, stream *tunnel.Stream, c
 		_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusBadRequest, Error: protocol.ErrInvalidResource})
 		return
 	}
-	request := authz.Request{DeviceID: peer.deviceID, ProviderID: header.ProviderID, Method: header.Method, RawPath: requestPath.Path, RawQuery: requestPath.RawQuery, Headers: http.Header(header.Headers)}
+	request := authz.Request{DeviceID: peer.deviceID, ProviderID: header.ProviderID, Method: header.Method, RawPath: requestPath.Path, RawQuery: requestPath.RawQuery, Headers: http.Header(header.Headers), CorrelationID: newCorrelationID()}
 	decision, err := r.Authorize(ctx, request)
 	if err != nil || !decision.Allowed {
 		_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusForbidden, Error: decisionErrorCode(decision.Reason)})

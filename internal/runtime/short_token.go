@@ -42,7 +42,7 @@ func (r *Runtime) authorizeRuntime(ctx context.Context, request authz.Request) (
 	} else if decision.Reason == authz.SourceError {
 		outcome = "ERROR"
 	}
-	err := (runtimeAuthorizationAudit{r}).Record(ctx, credentials.AuditRecord{At: time.Now(), DeviceID: request.DeviceID, ProviderID: request.ProviderID, Action: request.Method, Resource: string(decision.Resource), Decision: outcome, Reason: string(decision.Reason)})
+	err := (runtimeAuthorizationAudit{r}).Record(ctx, credentials.AuditRecord{At: time.Now(), DeviceID: request.DeviceID, ProviderID: request.ProviderID, Action: request.Method, Resource: string(decision.Resource), Decision: outcome, Reason: string(decision.Reason), CorrelationID: request.CorrelationID})
 	if err != nil {
 		return authz.Decision{Reason: authz.SourceError}, audit.ErrPersistence
 	}
@@ -127,7 +127,7 @@ func (r *Runtime) issueShortToken(ctx context.Context, peer controlPeer, raw jso
 	if q.Action == string(resource.GitPush) {
 		service = "git-receive-pack"
 	}
-	request := authz.Request{DeviceID: peer.deviceID, ProviderID: id, Method: "GET", RawPath: "/" + strings.TrimSuffix(relative, "/") + "/info/refs", RawQuery: "service=" + service}
+	request := authz.Request{DeviceID: peer.deviceID, ProviderID: id, Method: "GET", RawPath: "/" + strings.TrimSuffix(relative, "/") + "/info/refs", RawQuery: "service=" + service, CorrelationID: newCorrelationID()}
 	decision, err := r.Authorize(ctx, request)
 	if err != nil {
 		return nil, protocol.ErrSourceError

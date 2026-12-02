@@ -108,14 +108,17 @@ func (s *SQLStore) Policies(ctx context.Context, deviceID, providerID string) ([
 
 // AuditRecord is the deliberately narrow, non-secret audit contract for ACL
 // decisions. It excludes raw URLs, headers, and all credential values.
+// CorrelationID is server-generated request metadata used to join an audit row
+// with the request that produced it; it is never derived from client input.
 type AuditRecord struct {
-	At         time.Time
-	DeviceID   string
-	ProviderID string
-	Action     string
-	Resource   string
-	Decision   string
-	Reason     string
+	At            time.Time
+	DeviceID      string
+	ProviderID    string
+	Action        string
+	Resource      string
+	Decision      string
+	Reason        string
+	CorrelationID string
 }
 
 // AuditSink is injected so the credential package does not depend on the audit

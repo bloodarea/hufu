@@ -210,9 +210,13 @@ type ProviderView struct {
 
 // AuditEvent is C9's safe SSE payload. No arbitrary metadata or credential fields are accepted.
 // GET /events sends event: audit, id: <ID>, data: JSON(AuditEvent); resume uses Last-Event-ID.
+// CorrelationID was added by the C9 v1.2 revision so the console can join a live
+// event with its ledger row. It is always server-generated request metadata and
+// is omitted when empty, keeping the four frozen fields intact.
 type AuditEvent struct {
-	ID      string `json:"id"`
-	Time    string `json:"time"`
-	Kind    string `json:"kind"`
-	Outcome string `json:"outcome"`
+	ID            string `json:"id"`
+	Time          string `json:"time"`
+	Kind          string `json:"kind"`
+	Outcome       string `json:"outcome"`
+	CorrelationID string `json:"correlation_id,omitempty"`
 }

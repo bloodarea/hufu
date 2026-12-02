@@ -28,8 +28,26 @@ func adminAuditProjection(event audit.Event, id string) admin.AuditEvent {
 	if id == "" {
 		id = strconv.FormatInt(event.ID, 10)
 	}
-	return admin.AuditEvent{ID: id, Time: auditTime(event.TS).Format(time.RFC3339Nano), Kind: audit.Redact(event.Action), Outcome: event.Decision}
+	return admin.AuditEvent{ID: id, Time: auditTime(event.TS).Format(time.RFC3339Nano), Kind: audit.Redact(event.Action), Outcome: event.Decision, CorrelationID: audit.Redact(event.CorrelationID)}
 }
+
+// auditRowView is the REST read model for the audit ledger. It extends the
+// frozen SSE projection with the columns the console must display when a row is
+// expanded (resource, reason, correlation id, traffic counters, latency).
+// Every field is redacted or structural: no header, token or credential value.
+type auditRowView struct {
+	ID            string `json:"id"`
+	Time          string `json:"time"`
+	Kind          string `json:"kind"`
+	Outcome       string `json:"outcome"`
+	CorrelationID string `json:"correlation_id"`
+	Resource      string `json:"resource"`
+	Reason        string `json:"reason"`
+	LatencyMS     int64  `json:"latency_ms"`
+	BytesIn       int64  `json:"bytes_in"`
+	BytesOut      int64  `json:"bytes_out"`
+}
+
 func (r *Runtime) getEvents(w http.ResponseWriter, req *http.Request) {
 	sub, err := r.bus.Subscribe(req.Header.Get("Last-Event-ID"))
 	if err != nil {
@@ -97,7 +115,7 @@ func (a runtimeAuthorizationAudit) Record(ctx context.Context, record credential
 		return audit.ErrTransaction
 	}
 	defer tx.Rollback()
-	event := audit.Event{ActorType: "device", DeviceID: record.DeviceID, ProviderID: record.ProviderID, Action: record.Action, Resource: record.Resource, Decision: record.Decision, Reason: record.Reason, TS: record.At.UnixMilli()}
+	event := audit.Event{ActorType: "device", DeviceID: record.DeviceID, ProviderID: record.ProviderID, Action: record.Action, Resource: record.Resource, Decision: record.Decision, Reason: record.Reason, CorrelationID: record.CorrelationID, TS: record.At.UnixMilli()}
 	if record.At.IsZero() {
 		event.TS = time.Now().UnixMilli()
 	}
