@@ -173,7 +173,7 @@ function renderProviders() {
     const configured = p.credential_configured ?? p.configured;
     const providerStatus = p.status ?? (typeof p.enabled === 'boolean' ? p.enabled ? 'active' : 'disabled' : null);
     const status = node('span', 'pv-status'); status.append(node('i', 'led ' + (providerStatus === 'active' ? 'ok' : 'warn')), document.createTextNode(providerStatus === 'active' ? '启用' : providerStatus ?? '状态未提供'));
-    const actions = [status, badge(configured ? 'configured' : '未配置'), button('替换凭据', () => providerForm(p)), button('轮换', () => confirmAction('轮换上游凭据', '服务端将执行凭据轮换。此处不返回任何凭据。', `/providers/${idPath(p.id)}/rotate`, 'POST', {}, true, loadProviders)), button('删除', () => confirmAction('删除上游配置', '仍被策略或凭据引用的上游可能无法删除。审计记录会保留。', `/providers/${idPath(p.id)}`, 'DELETE', {}, true, loadProviders))];
+    const actions = [status, badge(configured ? 'configured' : '未配置'), button('替换凭据', () => providerForm(p)), button('轮换', () => toast('凭据轮换在当前版本尚未启用；请使用「替换凭据」更新上游凭据')), button('删除', () => confirmAction('删除上游配置', '仍被策略或凭据引用的上游可能无法删除。审计记录会保留。', `/providers/${idPath(p.id)}`, 'DELETE', {}, true, loadProviders))];
     return row(p.name ?? p.id, `${p.kind ?? '—'} · ${p.base_url ?? '—'} · 凭据 ${configured ? '•••••• · 已配置' : '未配置'} · Token 到期 ${date(p.token_expires_at ?? p.expires_at)}`, actions);
   }));
 }
@@ -328,8 +328,8 @@ $('passkeyLogin').addEventListener('click', () => safely(async () => {
   await connect();
 }));
 $('adminAuthForm').addEventListener('submit', event => {
-  event.preventDefault(); const value = $('newAdminPassword').value; $('newAdminPassword').value = '';
-  modal('更新管理员密码', [help('更新前需要重新验证当前管理员密码。'), passwordField()], async form => { await recheck(form); await api.request('/settings/auth', { method: 'PUT', body: { password: value } }); toast('密码已更新，请重新登录'); await logout(); });
+  event.preventDefault(); $('newAdminPassword').value = '';
+  toast('在线修改管理员密码在当前版本尚未启用，本次未做任何修改');
 });
 for (const id of ['manageTotp', 'managePasskey']) $(id).addEventListener('click', () => toast('该能力尚未启用；请使用已配置的安全认证方式'));
 $('modalClose').addEventListener('click', () => closeModal()); document.querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', () => closeModal()));

@@ -52,27 +52,26 @@ $env:HUFU_KEK_FILE = $kekPath
 
 **Admin SPKI 与 tunnel SPKI 是两个不同指纹，对应不同密钥。** `admin_spki`（启动日志的兼容字段 `SPKI` 也指它）用于核对 Admin HTTPS 证书；`tunnel_spki` 才是 `hufu trust add --pin` 需要的业务隧道指纹。请通过可信的带外渠道取得完整指纹，不能互换、不能在连接失败后盲目接受新指纹。
 
-## 4. Admin 首账号使用前提
+## 4. 创建首个管理员账号
 
-**首次使用控制台需要一个已预置的 Admin 账号。** 当前发行版的服务命令只提供 `serve` 与 `admin device list/approve/reject`；没有首账号创建向导或 setup 子命令。未预置账号时，可以继续下文的本机 CLI 设备审批，但不能登录控制台配置 Provider 与策略。
+首次使用先在服务端本机创建管理员账号：
 
-当前可行的预置方式是：先启动一次初始化数据目录，再停止服务，由具有数据库与 KEK 本机访问权限的运营者通过可信的本地预置程序向 `admin_auth` 表插入账号。以下是现有存储格式，供预置程序使用：
-
-1. 生成随机账号 ID；用户名用于后续 TOTP 的 AAD，必须完全一致。
-2. 使用 `internal/admin.HashPassword` 所采用的 Argon2id PHC 格式生成密码哈希（`$argon2id$v=19$m=65536,t=3,p=2$<无填充Base64盐>$<无填充Base64哈希>`，随机盐至少 16 字节，哈希 32 字节）。密码从受保护输入读取，不放在命令行或 SQL 字面量中。
-3. 为认证器生成随机 Base32 TOTP 种子，安全登记到管理员的认证器。当前登录要求六位 SHA-1 TOTP，周期 30 秒，容差前后各一个周期。
-4. 用对应版本的 32 字节 KEK 直接执行 AES-256-GCM 加密 TOTP 种子的 UTF-8 文本：每次新建随机 12 字节 nonce，AAD 为 `hufu/v1|admin_auth|<username>|admin|totp|kek_v1`（版本须与实际 KEK 一致）。`totp_secret_ciphertext` 存密文及 GCM 标签，`totp_nonce` 单独存 nonce；这部分是 Admin TOTP 的存储格式，不是 Provider 的 DEK 信封格式。
-5. 用绑定参数执行下列 INSERT；密文与 nonce 必须绑定为 BLOB，`updated_at` 为 Unix 毫秒，首次 `locked_until=0`，未配置 Passkey 时为 NULL。保存并重启原服务配置。仅写 `password_hash` 而不写有效的加密 TOTP 无法完成登录。
-
-```sql
-INSERT INTO admin_auth (
-    id, username, password_hash,
-    totp_secret_ciphertext, totp_nonce, totp_kek_version,
-    passkey_cred_json, locked_until, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, ?);
+```bash
+hufud admin init --username admin
 ```
 
-这是需要本机权限的部署操作，不是公开注册接口。不要在工单、控制台输出、历史命令或版本库中保留密码、TOTP 种子、KEK、数据库转储；预置后立即清理内存及临时材料。
+命令会提示输入管理员密码（只从标准输入读取，不进 shell 历史与进程列表），创建成功后打印一次 TOTP 种子：
+
+```
+created administrator "admin"
+TOTP seed (登记到认证器后立即清除终端记录): FT7D45ATUHE2XFNBFZYYOLBEL25IOQYD
+```
+
+把该种子登记到认证器 App（6 位动态码、30 秒周期），然后启动服务并登录控制台。密码与种子都不会写入日志；种子只显示一次，请当场登记并清除终端记录。
+
+如果数据库已存在管理员账号，命令会拒绝执行且不做任何修改，避免覆盖唯一管理员导致自锁。
+
+**当前版本不支持在线修改管理员密码**：控制台的「更新管理员密码」入口会明确提示未启用，不提交任何请求。需要更换密码时，删除数据目录下的数据库后重新执行 `hufud admin init`（会同时重建 TOTP 种子）。
 
 ## 5. 固定隧道信任并申请绑定
 

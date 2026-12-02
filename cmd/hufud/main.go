@@ -83,6 +83,10 @@ func newAdminCommand() *cobra.Command {
 			}
 			defer func() { _ = r.Shutdown(context.Background()) }()
 			sub := admincmd.NewCommand(r.BindingService())
+			// The bootstrap step needs the KEK-backed runtime that is already open
+			// here, so it receives the live instance. Lifecycle stays with the
+			// outer defer: the command must not shut the shared runtime down.
+			sub.AddCommand(admincmd.NewInitCommand(r))
 			sub.SetArgs(args)
 			sub.SetOut(cmd.OutOrStdout())
 			sub.SetErr(cmd.ErrOrStderr())
