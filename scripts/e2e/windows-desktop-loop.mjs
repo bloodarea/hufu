@@ -262,7 +262,10 @@ async function main() {
       {cwd: publishDir, encoding: 'utf8', timeout: 180000});
     const denyOut = String(deny.stdout || '') + String(deny.stderr || '');
     rec.check(deny.status !== 0, 'a publish beyond the grant is refused');
-    rec.check(!/502|Bad Gateway/i.test(denyOut), 'the refusal is not disguised as an upstream failure');
+    // Match npm's own error code and status line, never a bare "502": the output
+    // contains the local proxy URL, and a port such as 15025 contains "502" as a
+    // substring. That false positive made this assertion fail on a healthy run.
+    rec.check(!/E502|\b502 Bad Gateway\b/i.test(denyOut), 'the refusal is not disguised as an upstream failure');
     rec.check(/403|forbidden|permission/i.test(denyOut), 'the refusal reads as a forbidden action');
     if (!/403|forbidden|permission/i.test(denyOut)) rec.note('publish output: ' + denyOut.split('\n').filter(l => l.trim()).slice(-3).join(' | '));
   }

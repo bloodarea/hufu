@@ -65,3 +65,22 @@ sh scripts/selftest.sh negative
 实际运行记录保存于同目录的 `receipt-positive.txt`、`receipt-negative.txt` 和 `receipt-repository.txt`；其中临时路径仅用于关联当次证据，目录已由自测清理。当前仓库只有 docs/internal 时，公开文档明确输出 `PASS docs: scanned 0 public documents; docs/internal excluded`。
 
 自测只验证此静态门禁及工具失败传播；代理内存上限、真实脱敏行为和集成链路测试仍按技术契约 §7.2 分层实现。
+
+## 其他脚本一览
+
+`check.sh` 是红线门禁；本目录还有构建、验收、发布与清理脚本，各自独立可跑。下表是唯一索引，新增脚本请在此登记。
+
+| 脚本 | 用途 | 何时运行 |
+| --- | --- | --- |
+| `build.sh` | 构建 `hufu`、`hufud`、`hufud-desktop` 到 `bin/<os>-<arch>/` | 每次改动后的本地构建 |
+| `check.sh` | 红线门禁（proxy / logs / docs / headers / quality） | 提交前必跑 |
+| `selftest.sh` | 门禁自身的正负向自测，证明它真的会拦截 | 修改 `guard/` 或 `check.sh` 后 |
+| `verify-agent-skill.sh` | 分布式 `agent-skill/` 与真实 CLI help 逐节点比对 | 改 CLI 命令/旗标后必跑 |
+| `e2e/run-all.mjs` | 统一 E2E 入口（web / desktop / windows / cli） | 提交前与发版前 |
+| `e2e/windows-desktop-loop.mjs` | Windows 操作者体验验收（仅点真实按钮） | 改动桌面壳或控制台后 |
+| `verify-deploy.sh` | 部署产物静态校验；有容器引擎时真实构建探活 | 改 `deploy/` 后 |
+| `release.py` | 跨平台发行打包与 `.sha256` | 发版时 |
+| `package-agent-skill.sh` | 打包 `agent-skill/` 分发包 | 发版时 |
+| `prune-e2e-evidence.sh` | 清理 `docs/internal` 下过期的 E2E 运行目录 | 证据目录堆积时（支持 `--dry-run`） |
+
+`e2e/` 下的各套件会把完整证据写进 `docs/internal/<套件>/run-<UTC>/`（截图、当时的数据库副本）。这些目录被 `.gitignore` 排除，但会在本机持续增长，因此 `prune-e2e-evidence.sh` 只保留**每个套件最新一次**以及**被文档明确引用**的运行目录，其余删除。删除前建议先 `--dry-run` 看清单。
