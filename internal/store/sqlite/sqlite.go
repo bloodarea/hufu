@@ -108,6 +108,19 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 			}
 			continue
 		}
+		if strings.Contains(string(content), rebuildMarker) {
+			// The file suspends and then restores foreign-key enforcement itself.
+			// Restoring is retried on failure so a rejected rebuild cannot leave the
+			// database accepting rows its constraints would otherwise refuse.
+			if _, err := conn.ExecContext(ctx, string(content)); err != nil {
+				_, _ = conn.ExecContext(ctx, `PRAGMA foreign_keys=ON`)
+				return fmt.Errorf("sqlite: apply rebuild migration %s: %w", name, err)
+			}
+			if err := recordMigration(ctx, conn, index+1); err != nil {
+				return err
+			}
+			continue
+		}
 		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("sqlite: begin migration %s: %w", name, err)
@@ -130,6 +143,13 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 const (
 	// baselineMigration must keep running untransacted; see the note above.
 	baselineMigration = "001_init.sql"
+	// rebuildMarker tags a migration that drops and recreates a table other
+	// tables reference. SQLite ignores PRAGMA foreign_keys inside a transaction,
+	// so such a file cannot run in one: dropping the old table would cascade into
+	// its dependents mid-rebuild. The file re-enables enforcement itself, and the
+	// replacement is created and copied before the original is dropped, so a crash
+	// leaves the rebuild undone rather than half-done.
+	rebuildMarker = "-- hufu:rebuild"
 )
 
 // rowQuerier is satisfied by both *sql.Conn and *sql.Tx, so the same helpers
