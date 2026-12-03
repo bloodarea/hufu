@@ -99,6 +99,8 @@ func (s Security) Handler(business map[string]http.Handler) (http.Handler, error
 	h["POST /api/v1/auth/desktop-session"] = http.HandlerFunc(s.desktopSession)
 	h["PUT /api/v1/auth/password-login"] = http.HandlerFunc(s.setPasswordLogin)
 	h["POST /api/v1/auth/password/reveal"] = http.HandlerFunc(s.revealPassword)
+	h["GET /api/v1/sessions"] = http.HandlerFunc(s.listSessions)
+	h["DELETE /api/v1/sessions/{id}"] = http.HandlerFunc(s.revokeSession)
 	h["POST /api/v1/auth/passkey/begin"] = http.HandlerFunc(s.passkeyBegin)
 	h["POST /api/v1/auth/passkey/finish"] = http.HandlerFunc(s.passkeyFinish)
 	return NewRouter(s.Origin, s.Sessions, s.nowClock(), h)
@@ -240,3 +242,81 @@ func (s Security) passkeyFinish(w http.ResponseWriter, r *http.Request) {
 }
 
 // No transport error or adapter error is exposed to clients; callers receive fixed error codes.
+
+// listSessions projects only the caller's own live sessions with a random ref.
+func (s Security) listSessions(w http.ResponseWriter, r *http.Request) {
+	session, _ := SessionFromContext(r.Context())
+	lister, ok := s.Sessions.(SessionLister)
+	if !ok {
+		writeJSON(w, 501, errorResponse{Code: "sessions_unavailable"})
+		return
+	}
+	list, err := lister.ListSessions(r.Context(), session.Username)
+	if err != nil {
+		writeJSON(w, 503, errorResponse{Code: "sessions_unavailable"})
+		return
+	}
+	if list == nil {
+		list = []SessionSummary{}
+	}
+	writeJSON(w, 200, list)
+}
+
+// revokeSession drops one session of the caller's own account. The route is
+// step-up protected, so a stolen cookie alone cannot evict the real operator.
+func (s Security) revokeSession(w http.ResponseWriter, r *http.Request) {
+	session, current, err := readSession(r.Context(), s.Sessions, r, s.nowClock().Now())
+	if err != nil {
+		authError(w, ErrInvalidCredentials)
+		return
+	}
+	ref := r.PathValue("id")
+	if !validRandom(ref) {
+		writeJSON(w, 404, errorResponse{Code: "session_not_found"})
+		return
+	}
+	revoker, ok := s.Sessions.(SessionLister)
+	if !ok {
+		writeJSON(w, 501, errorResponse{Code: "sessions_unavailable"})
+		return
+	}
+	// Refuse to revoke any session that does not belong to the caller: the ref
+	// space is process-global for the desktop window's convenience.
+	list, err := revoker.ListSessions(r.Context(), session.Username)
+	if err != nil {
+		writeJSON(w, 503, errorResponse{Code: "sessions_unavailable"})
+		return
+	}
+	found := false
+	for _, item := range list {
+		if item.Ref == ref {
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeJSON(w, 404, errorResponse{Code: "session_not_found"})
+		return
+	}
+	result, err := revoker.DeleteSessionRef(r.Context(), ref)
+	if err != nil {
+		writeJSON(w, 503, errorResponse{Code: "sessions_unavailable"})
+		return
+	}
+	if !result {
+		writeJSON(w, 404, errorResponse{Code: "session_not_found"})
+		return
+	}
+	// Revoking the session that issued this request also clears the console's
+	// own cookie, so the browser returns to the login form instead of holding a
+	// dead cookie. Revoking any other session must NOT sign the operator out.
+	if session.Ref == ref {
+		if err := s.Sessions.DeleteSession(r.Context(), current); err != nil {
+			writeJSON(w, 503, errorResponse{Code: "sessions_unavailable"})
+			return
+		}
+		http.SetCookie(w, expireCookie(SessionCookieName))
+		http.SetCookie(w, expireCookie(CSRFCookieName))
+	}
+	w.WriteHeader(204)
+}

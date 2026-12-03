@@ -5,7 +5,8 @@
 | 套件 | 覆盖 | 断言 |
 | --- | --- | --- |
 | `web` | M3-04 (a)-(e)：SPKI 复制、零明文回显、UI 审批、只读策略、SSE 实时审计 | 7 |
-| `desktop` | 桌面壳渲染、登录、控制台建上游、CLI 接入、最小权限、代理、审计链 | 31 |
+| `desktop` | 桌面壳渲染、免密/密码双入口、控制台建上游、CLI 接入、最小权限、代理、审计链、凭据轮换 | 42 |
+| `windows` | **Windows 操作者体验**：首启动免密入口、窗口内读凭据、一键接入并回传审批短码、窗口内审批/建上游/授权、CLI 真实受管读取、越权写入被拒且"拒绝"不被伪装成上游故障、审计可见 | 28 |
 | `cli` | `admin init` 引导、npm 代理、Git 代理、GitHub App 短票直连 | 3 个 Go 测试 |
 
 ## 统一入口
@@ -14,6 +15,7 @@
 node scripts/e2e/run-all.mjs                 # 运行全部套件
 node scripts/e2e/run-all.mjs --only=web       # 只跑 Web 套件
 node scripts/e2e/run-all.mjs --only=desktop  # 只跑桌面套件
+node scripts/e2e/run-all.mjs --only=windows  # 只跑 Windows 操作者体验套件
 node scripts/e2e/run-all.mjs --only=cli      # 只跑 CLI/Git/npm 套件
 node scripts/e2e/run-all.mjs --offline        # 跳过依赖公网出口的代理证明
 ```
@@ -22,7 +24,9 @@ node scripts/e2e/run-all.mjs --offline        # 跳过依赖公网出口的代�
 
 聚合回执写入 `docs/internal/e2e-all/run-<UTC时间>/`，包含每个套件的结果、断言计数、耗时、证据路径，以及本次实际编译的二进制与其 SHA-256。退出码 0 表示全部通过，2 表示至少一个套件失败——失败套件的日志同时落盘为 `suite-<name>.log`。
 
-单独运行某个套件仍然可行（`node scripts/e2e/m3-04.mjs`、`node scripts/e2e/desktop-loop-e2e.mjs`）；此时该套件会自行编译所需二进制。
+单独运行某个套件仍然可行（`node scripts/e2e/m3-04.mjs`、`node scripts/e2e/desktop-loop-e2e.mjs`、`node scripts/e2e/windows-desktop-loop.mjs`）；此时该套件会自行编译所需二进制。
+
+`windows` 套件只在 Windows 上运行（桌面壳与 WebView2 是 Windows 专属），其他平台明确 SKIP 而不是假绿。它断言的是**操作者视角**：每一步都点产品真的按钮，而不是用 HTTP 跳过界面；证据目录还保留首启动、凭据、接入、授权、审计五张截图。
 
 此目录只包含测试驱动，不替换 hufud、Admin API、认证、SQLite、mTLS、C4、ACL 或审计总线。执行命令会从当前工作树构建真实二进制，因此并行源码修改应先稳定再作最终验收。
 
@@ -89,12 +93,13 @@ node scripts/e2e/desktop-loop-e2e.mjs
 1. 构建 `hufud`（`nogui`）、`hufu` CLI 与 Windows 桌面壳三个真实二进制。
 2. 用 `hufud admin init` 在全新数据目录创建管理员，读取它打印一次的 TOTP 种子。
 3. 启动真实 Wails + WebView2 桌面壳，并开启 `HUFU_DESKTOP_DEBUG_PORT` 可选 CDP 端口。
-4. 通过 CDP 驱动真实窗口：校验窗口标题与 Admin HTTPS、用密码 + TOTP 登录、确认已连接。
+4. 通过 CDP 驱动真实窗口：校验窗口标题与 Admin HTTPS，然后按产品当前状态走**两条合法入口之一**——`admin init` 不写 `admin_password_login` 行，所以全新部署下桌面壳直接免密进入控制台（断言 `/api/v1/session` 返回 200）；若密码登录已开启，则走密码 + TOTP 的完整仪式。脚本会先探测表单是否可见再决定走哪条，不会把「元素存在但隐藏」当成产品故障。
 5. 在控制台创建上游 Provider、执行 step-up、确认凭据从不回显。
 6. CLI `trust add`（带外 SPKI 固定）→ `bind` → 服务端 `admin device approve` → `status --connect`。
 7. 授予最小权限（仅 `npm:install`），确认未隐含 `npm:publish`。
 8. 用真实 `npm` 经 C4 代理解析受管包，并从审计台账确认 ALLOW 行与 correlation id。
 9. 尝试另行申请 publish 权限，确认原只读授权未被扩张。
+10. 轮换管理员密码（`PUT /api/v1/settings/auth`）：断言 204、响应体不含新密码、旧会话立即 401、控制台可重新引导；随后开启「需要密码登录」并**清空 Cookie 模拟下一次启动**，用轮换后的密码 + `admin init` 的种子完成真实仪式登录，同时确认旧密码不再能换取 step-up。
 
 **受管包必须属于所声明的 scope**：桥接只接管 `<scope>/<pkg>` 形式的请求，无 scope 的包会被 npm 直连公共 registry 而完全绕过代理——那样即使断言通过也不能证明代理生效。脚本会在启动时校验这一配对并直接拒绝运行。
 
@@ -108,7 +113,16 @@ node scripts/e2e/desktop-loop-e2e.mjs
 | `HUFU_E2E_REGISTRY` | 上游 registry（默认 `https://registry.npmjs.org/`） |
 | `HUFU_E2E_OFFLINE` | 设为 `1` 时跳过依赖公网出口的代理证明；初始化、登录、设备接入、最小权限等本地断言照常执行，并在回执中明确标注代理路径未被验证 |
 
-每轮生成独立证据目录，含 4 张实机截图、`receipt.json`/`receipt.log`、`desktop.log`、`audit-raw.json`，以及被保留的部署数据库（便于从真实台账行诊断失败）。退出码 0 表示 34 项断言全部通过；2 表示存在失败项。
+每轮生成独立证据目录，含 5 张实机截图、`receipt.json`/`receipt.log`、`desktop.log`、`audit-raw.json`，以及被保留的部署数据库（便于从真实台账行诊断失败）。退出码 0 表示 42 项断言全部通过；2 表示存在失败项。
+
+**前置依赖：Playwright 必须可用。** 桌面套件通过 Playwright 的 CDP 连接驱动真实 WebView2 窗口，缺少该包时套件会以 `Playwright is required for the desktop loop` 直接失败——这是环境缺失，不是产品故障，别误读成桌面壳坏了。安装一次即可：
+
+```bash
+npx playwright --version        # 首次运行会安装包，输出类似 1.65.2
+npx playwright install chromium # 仅在需要时补浏览器（桌面套件连的是 WebView2，但 Web 套件要自己的 Chromium）
+```
+
+解析顺序是 `require('playwright')`，其次是 `%LOCALAPPDATA%\npm-cache\_npx\*\node_modules\playwright`，因此 `npx` 装过一次就够；也可以设置 `NODE_PATH` 指向已安装的包。
 
 桌面壳默认不开启调试端口；只有显式设置 `HUFU_DESKTOP_DEBUG_PORT` 时才会附加 `--remote-debugging-port`，普通的 SPKI 固定行为不受影响。
 

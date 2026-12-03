@@ -20,7 +20,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/bloodarea/hufu/internal/admin"
@@ -49,8 +48,8 @@ func (m passwordLoginManager) Status(ctx context.Context) (admin.PasswordLoginSt
 	var enabled int
 	var sealed int
 	switch err := m.r.db.QueryRowContext(ctx,
-		`SELECT p.password_login_enabled, CASE WHEN p.password_ciphertext IS NOT NULL AND p.password_nonce IS NOT NULL AND p.password_kek_version > 0 THEN 1 ELSE 0 END
-		 FROM admin_password_login p JOIN admin_auth a ON a.username=p.username ORDER BY a.username LIMIT 1`,
+		`SELECT COALESCE(p.password_login_enabled, 1), CASE WHEN p.password_ciphertext IS NOT NULL AND p.password_nonce IS NOT NULL AND p.password_kek_version > 0 THEN 1 ELSE 0 END
+		 FROM admin_auth a LEFT JOIN admin_password_login p ON a.username=p.username ORDER BY a.username LIMIT 1`,
 	).Scan(&enabled, &sealed); {
 	case err == nil:
 		return admin.PasswordLoginStatus{Enabled: enabled == 1, Revealable: sealed == 1}, nil
@@ -167,10 +166,12 @@ func (r *Runtime) ensureDesktopAdmin(ctx context.Context, now time.Time) (string
 		return "", false, errors.New("runtime: cannot generate the desktop administrator password")
 	}
 	defer clear(password)
-	provision, err := r.ProvisionAdmin(ctx, desktopAdminUsername, password, now)
+	seed, err := newAdminTOTPSeed()
 	if err != nil {
+		return "", false, err
+	}
+	if err := r.provisionAdmin(ctx, desktopAdminUsername, password, seed, false, now); err != nil {
 		if errors.Is(err, ErrAdminExists) {
-			// Another writer won the race; the existing account stays untouched.
 			var winner string
 			if readErr := r.db.QueryRowContext(ctx, `SELECT username FROM admin_auth ORDER BY username LIMIT 1`).Scan(&winner); readErr == nil {
 				return winner, false, nil
@@ -178,28 +179,7 @@ func (r *Runtime) ensureDesktopAdmin(ctx context.Context, now time.Time) (string
 		}
 		return "", false, err
 	}
-	// ProvisionAdmin stores only the hash. Add the recoverable copy in one more
-	// statement so a failure here leaves a usable account rather than a broken row.
-	sealed, nonce, err := r.sealAdminPassword(provision.Username, password)
-	if err != nil {
-		return provision.Username, true, err
-	}
-	// The sealed copy lives in its own table, so admin_auth keeps its frozen shape.
-	// password_login_enabled starts at 0: the desktop window opens without a
-	// password until the operator asks for one in the console. All four secret
-	// columns are written in this single statement, because the CHECK constraint
-	// refuses a ciphertext without its nonce.
-	if _, err := r.db.ExecContext(ctx,
-		`INSERT INTO admin_password_login (username,password_login_enabled,password_ciphertext,password_nonce,password_kek_version,created_at)
-		 VALUES (?,0,?,?,?,?)
-		 ON CONFLICT(username) DO UPDATE SET password_ciphertext=excluded.password_ciphertext,password_nonce=excluded.password_nonce,password_kek_version=excluded.password_kek_version`,
-		provision.Username, sealed, nonce, r.cfg.KEKVersion, now.UTC().UnixMilli()); err != nil {
-		return provision.Username, true, fmt.Errorf("runtime: cannot persist the recoverable administrator password: %w", err)
-	}
-	// The desktop path never shows the TOTP seed to anyone, so it must not survive
-	// in a caller-visible struct.
-	provision.TOTPSeed = ""
-	return provision.Username, true, nil
+	return desktopAdminUsername, true, nil
 }
 
 // generateDesktopPassword produces a base64url secret from crypto/rand. The
@@ -243,15 +223,14 @@ func (r *Runtime) DesktopPasswordless(ctx context.Context, desktopMode bool) (bo
 		return false, "", nil
 	}
 	var username string
-	// LEFT JOIN: an existing account with no password-login row counts as
-	// "password login off", which is exactly the fresh-install state.
+	// An older account without a switch row has no explicit passwordless opt-in.
 	var enabled sql.NullInt64
 	switch err := r.db.QueryRowContext(ctx,
 		`SELECT a.username,p.password_login_enabled FROM admin_auth a
 		 LEFT JOIN admin_password_login p ON p.username=a.username ORDER BY a.username LIMIT 1`,
 	).Scan(&username, &enabled); {
 	case err == nil:
-		return !enabled.Valid || enabled.Int64 == 0, username, nil
+		return enabled.Valid && enabled.Int64 == 0, username, nil
 	case errors.Is(err, sql.ErrNoRows):
 		return false, "", ErrAdminMissing
 	default:

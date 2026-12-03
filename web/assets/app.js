@@ -2,11 +2,16 @@
 import { api, idPath } from './api.js';
 import { initLayout, prefs, setTheme, setAccessibility } from './layout.js';
 const $ = id => document.getElementById(id);
-const state = { session: null, devices: [], pending: [], providers: [], policies: [], audit: [], credentials: [], kill: null, source: null, view: 'overview' };
+const state = { bootstrapUser: null, session: null, devices: [], pending: [], providers: [], policies: [], audit: [], credentials: [], kill: null, source: null, view: 'overview' };
 const views = ['overview', 'devices', 'providers', 'audit', 'settings'];
 const list = (data, key) => Array.isArray(data) ? data : Array.isArray(data?.[key]) ? data[key] : Array.isArray(data?.items) ? data.items : [];
 const text = (id, value) => { if ($(id)) $(id).textContent = String(value ?? '—'); };
-const clean = value => String(value ?? '—').replace(/\b(Bearer|Basic)\s+\S+|(?:token|password|secret)=\S+/gi, '[已脱敏]');
+// Redact only values that actually look like credentials. A bare `Basic ` prefix
+// also appears in ordinary UI copy (「Basic 认证用户名…」), and rewriting that to
+// "[已脱敏]" hides the field's meaning from the operator.
+const clean = value => String(value ?? '—').replace(
+  /(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}|(?:token|password|secret|pat)=[A-Za-z0-9._~+/=-]{6,}/gi,
+  '[已脱敏]');
 function node(tag, className, content) { const el = document.createElement(tag); if (className) el.className = className; if (content !== undefined) el.textContent = clean(content); return el; }
 function button(label, action, className = 'button subtle') { const el = node('button', className, label); el.type = 'button'; el.addEventListener('click', () => safely(action)); return el; }
 function toast(message) { text('toast', message); $('toast').hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => $('toast').hidden = true, 5000); }
@@ -86,6 +91,18 @@ function gateway(data) {
   text('accessCode', safeCode ? code : '未提供');
   text('accessCommand', safeCode ? `hufu connect ${code}` : '');
   $('accessSnippet').hidden = !safeCode; $('copyAccessCode').disabled = !safeCode;
+  // The QR encodes the same one-command value; it is fetched from the server so
+  // the page never builds the image itself from a pinned string.
+  const qr = $('accessQr');
+  if (qr) {
+    if (safeCode && !qr.dataset.loaded) {
+      qr.dataset.loaded = '1'; qr.src = '/api/v1/access-code/qr';
+      qr.addEventListener('error', () => { qr.dataset.loaded = ''; qr.hidden = true; }, { once: true });
+    }
+    qr.hidden = !safeCode;
+    const row = $('accessQrRow'); if (row) row.hidden = !safeCode;
+  }
+  if ($('openAccessQr')) $('openAccessQr').disabled = !safeCode;
   text('networkOrigin', origin); text('networkTunnel', tunnel);
   const m = data?.metrics ?? data ?? {};
   for (const [id, keys] of Object.entries({ metricDevices: ['active_devices'], metricPending: ['pending_requests', 'pending_devices'], metricCredentials: ['active_credentials'], metricAllow: ['today_allow'], metricDeny: ['today_deny'] })) text(id, keys.map(k => m[k]).find(v => v !== undefined) ?? '—');
@@ -122,10 +139,14 @@ function renderDevices() {
   if (!state.pending.length) empty('pendingList', '暂无待审批绑定请求');
   else $('pendingList').replaceChildren(...state.pending.map(d => {
     const countdownEl = countdown(d.expires_at);
-    const approve = button('审批', () => modal('审批设备绑定', [help(`主机：${d.hostname} · 指纹：${d.fingerprint}`), help('请通过带外渠道核对短码与指纹。审批不会创建任何资源授权。'), field('code', '8 位一次性短码')], async form => {
+    const approve = button('审批', () => modal('审批设备绑定', [help(`主机：${d.hostname} · 指纹：${d.fingerprint}`), help('请通过带外渠道核对短码与指纹。审批不会创建任何资源授权。'), field('code', '8 位一次性短码', { value: state.approvalCode ?? '' })], async form => {
       const codeInput = form.elements.namedItem('code'); const code = codeInput.value.trim(); codeInput.value = '';
       if (!/^[a-z0-9]{8}$/i.test(code)) throw new Error('短码格式无效');
-      await api.request(`/devices/${idPath(d.id)}/approve`, { method: 'POST', body: { code } }); await loadDevices(); toast('设备已激活，当前默认无资源权限，请前往授权');
+      await api.request(`/devices/${idPath(d.id)}/approve`, { method: 'POST', body: { code } });
+      // The code is single-use; keeping it around would make the next approval
+      // fail with a stale value the operator never typed.
+      state.approvalCode = ''; $('enrollApproval').hidden = true;
+      await loadDevices(); toast('设备已激活，当前默认无资源权限，请前往授权');
     }, '核对并批准'), 'button primary');
     approve.disabled = expired(d.expires_at);
     const item = row(d.hostname ?? d.id, `${d.os ?? '—'} / ${d.arch ?? '—'} · ${d.fingerprint ?? '—'} · 来源 IP ${d.source_ip ?? d.ip ?? '—'}`, [countdownEl, approve], '▤'); item.classList.add('device-row'); return item;
@@ -158,21 +179,37 @@ function providerForm(provider) {
   const updating = !!provider;
   const fields = [help('凭据仅用于本次写入；保存后立即清空，服务端只返回配置状态。')];
   if (!updating) fields.push(field('name', '名称'), field('kind', '平台类型', { options: [['githubapp', 'GitHub App'], ['genericgit', 'Generic Git'], ['npm', 'npm Registry']] }), field('base_url', '固定 Base URL', { type: 'url' }));
-  fields.push(field('credential', 'PAT / App 私钥（只写）', { type: 'password' }), passwordField());
-  modal(updating ? '替换上游凭据' : '添加上游', fields, async form => {
+  fields.push(...providerKindFields(provider), field('credential', updating ? '新 PAT / App 私钥（只写，可留空表示不变）' : 'PAT / App 私钥（只写）', { type: 'password', required: !updating }), passwordField());
+  modal(updating ? '编辑上游' : '添加上游', fields, async form => {
     await recheck(form);
     const input = form.elements.namedItem('credential');
-    const body = { credential: input.value }; input.value = '';
+    const kind = updating ? provider.kind : form.elements.namedItem('kind').value;
+    const config = providerConfigInput(kind, form);
+    let credential = input.value; input.value = '';
+    let base = provider?.base_url;
     if (!updating) {
-      body.name = form.elements.namedItem('name').value; body.kind = form.elements.namedItem('kind').value;
       const origin = new URL(form.elements.namedItem('base_url').value);
-      if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash) throw new Error('上游 URL 必须是安全固定地址');
-      body.base_url = origin.href;
+      if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash || origin.pathname.replace(/\/+$/, '') !== '') throw new Error('上游 URL 必须是安全固定地址（仅协议+主机+端口）');
+      base = origin.origin;
     }
-    try { await api.request(updating ? `/providers/${idPath(provider.id)}/credentials` : '/providers', { method: updating ? 'PUT' : 'POST', body }); }
-    finally { body.credential = ''; }
-    await loadProviders(); toast('已保存，凭据仅显示掩码状态');
+    try {
+      if (updating) {
+        // Config and credential are independent decisions: a read-only operator
+        // may fix the app profile without re-typing the private key, and a
+        // credential swap must not silently rewrite repository bindings.
+        await api.request(`/providers/${idPath(provider.id)}/config`, { method: 'PUT', body: { config } });
+        if (credential) await api.request(`/providers/${idPath(provider.id)}/credentials`, { method: 'PUT', body: { credential } });
+      } else {
+        const body = { name: form.elements.namedItem('name').value, kind, base_url: base, config };
+        if (credential) body.credential = credential;
+        await api.request('/providers', { method: 'POST', body });
+      }
+    } finally { credential = ''; }
+    await loadProviders(); toast(updating ? '已保存上游配置；凭据保持掩码状态' : '已添加上游；下一步请创建显式授权规则');
   }, '安全保存');
+  const kindSelect = $('modalBody').querySelector('select[name="kind"]');
+  kindSelect?.addEventListener('change', syncProviderKindFields);
+  syncProviderKindFields();
 }
 function renderProviders() {
   if (!state.providers.length) return empty('providerList', '暂无上游，请先添加受管平台');
@@ -180,10 +217,86 @@ function renderProviders() {
     const configured = p.credential_configured ?? p.configured;
     const providerStatus = p.status ?? (typeof p.enabled === 'boolean' ? p.enabled ? 'active' : 'disabled' : null);
     const status = node('span', 'pv-status'); status.append(node('i', 'led ' + (providerStatus === 'active' ? 'ok' : 'warn')), document.createTextNode(providerStatus === 'active' ? '启用' : providerStatus ?? '状态未提供'));
-    const actions = [status, badge(configured ? 'configured' : '未配置'), button('替换凭据', () => providerForm(p)), button('轮换', () => toast('凭据轮换在当前版本尚未启用；请使用「替换凭据」更新上游凭据')), button('删除', () => confirmAction('删除上游配置', '仍被策略或凭据引用的上游可能无法删除。审计记录会保留。', `/providers/${idPath(p.id)}`, 'DELETE', {}, true, loadProviders))];
+    const actions = [status, badge(configured ? 'configured' : '未配置'), button('替换凭据', () => providerForm(p)), button('轮换加密', () => confirmAction('轮换上游凭据加密', '服务端会用新的数据密钥与随机数重封当前已保存的凭据，凭据本身不变，也不会回显。用于密钥版本更替后的信封刷新。', `/providers/${idPath(p.id)}/rotate`, 'POST', {}, true, loadProviders)), button('删除', () => confirmAction('删除上游配置', '仍被策略或凭据引用的上游可能无法删除。审计记录会保留。', `/providers/${idPath(p.id)}`, 'DELETE', {}, true, loadProviders))];
     return row(p.name ?? p.id, `${p.kind ?? '—'} · ${p.base_url ?? '—'} · 凭据 ${configured ? '•••••• · 已配置' : '未配置'} · Token 到期 ${date(p.token_expires_at ?? p.expires_at)}`, actions);
   }));
 }
+
+// Provider profile fields depend on the platform kind. The server only accepts
+// the documented non-secret keys, so the form never posts extra ones.
+function providerKindFields(provider) {
+  const kind = provider?.kind;
+  const config = provider?.config ?? {};
+  const wrap = node('div', 'provider-config');
+  const github = node('fieldset', 'check-group');
+  github.append(node('legend', '', 'GitHub App 配置'));
+  github.append(field('app_id', 'App ID（数字）', { value: String(config.app_id ?? '') , required: false }),
+    field('installation_id', 'Installation ID（数字）', { value: String(config.installation_id ?? config.installationId ?? ''), type: 'number', min: 1, required: false }),
+    help('每行一个仓库映射：owner/repo=数字仓库 ID。数字 ID 是权威键，建好后不能改绑。'),
+    repositoriesField(config.repositories ?? {}),
+    field('api_base_url', 'API 地址（GitHub Enterprise 专用，可留空）', { value: config.api_base_url ?? '', required: false }));
+  const git = node('fieldset', 'check-group');
+  git.append(node('legend', '', 'Git 自建服务'));
+  git.append(field('username', 'Basic 认证用户名（可留空，默认 x-access-token）', { value: config.username ?? '', required: false }));
+  wrap.append(github, git);
+  return [wrap];
+}
+// Toggle the visible config group after the modal exists in the DOM.
+function syncProviderKindFields() {
+  const body = $('modalBody');
+  const kind = body.querySelector('select[name="kind"]')?.value ?? '';
+  body.querySelectorAll('.provider-config > .check-group').forEach(group => {
+    const legend = group.querySelector('legend')?.textContent ?? '';
+    const wants = legend.includes('GitHub');
+    group.hidden = (kind !== 'githubapp' && wants) || (kind === 'githubapp' && !wants);
+  });
+}
+function repositoriesField(repositories) {
+  const lines = Object.entries(repositories).map(([name, id]) => `${name}=${id}`).join('\n');
+  const wrapper = node('label', 'modal-field', '仓库映射');
+  const area = node('textarea'); area.name = 'repositories'; area.rows = 4; area.value = lines;
+  area.placeholder = 'owner/repo=123456';
+  wrapper.append(area); return wrapper;
+}
+function providerConfigInput(kind, form) {
+  if (kind === 'genericgit') {
+    const username = form.elements.namedItem('username')?.value.trim() ?? '';
+    return username ? { username } : {};
+  }
+  if (kind !== 'githubapp') return {};
+  const appId = form.elements.namedItem('app_id')?.value.trim() ?? '';
+  const installation = Number(form.elements.namedItem('installation_id')?.value ?? 0);
+  const raw = form.elements.namedItem('repositories')?.value ?? '';
+  const repositories = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim(); if (!trimmed) continue;
+    const match = trimmed.match(/^([^=\s]+)=([1-9]\d*)$/);
+    if (!match) throw new Error('仓库映射格式无效：请使用 owner/repo=数字ID');
+    if (repositories[match[1]] !== undefined) throw new Error('仓库映射重复：' + match[1]);
+    repositories[match[1]] = Number(match[2]);
+  }
+  if (!appId || !/^[1-9]\d*$/.test(appId)) throw new Error('App ID 必须是正整数');
+  if (!Number.isInteger(installation) || installation <= 0) throw new Error('Installation ID 必须是正整数');
+  if (!Object.keys(repositories).length) throw new Error('至少登记一个仓库映射，否则短票直连无法签发');
+  const config = { app_id: appId, installation_id: installation, repositories };
+  const apiBase = form.elements.namedItem('api_base_url')?.value.trim();
+  if (apiBase) config.api_base_url = apiBase;
+  return config;
+}
+async function loadSessions() {
+  try {
+    const sessions = await api.request('/sessions');
+    if (!Array.isArray(sessions) || !sessions.length) return empty('sessionList', '当前没有其它活跃会话');
+    const items = sessions.map(s => {
+      const label = `到期 ${date(s.expires_at)} · ${s.host_issued ? '桌面自动会话' : '密码登录会话'}`;
+      const path = `/sessions/${idPath(s.id)}`;
+      const action = () => confirmAction('强制登出该会话', '该会话及其 Cookie 立即失效；如非本人操作，请同时轮换管理员密码。', path, 'DELETE', {}, true, loadSessions);
+      return row(s.username ?? '管理员会话', label, [button('强制登出', action)]);
+    });
+    $('sessionList').replaceChildren(...items);
+  } catch (error) { empty('sessionList', errorMessage(error)); }
+}
+
 async function loadProviders() { await optionalLoad('/providers', 'providerList', data => { state.providers = list(data, 'providers'); renderProviders(); fillFilters(); }); }
 function actionsOf(policy) { if (Array.isArray(policy.actions)) return policy.actions; try { return JSON.parse(policy.actions_json ?? '[]'); } catch { return []; } }
 function policyForm(policy) {
@@ -259,9 +372,7 @@ async function loadSettings() {
     const s = data ?? {}; const security = s.security ?? s;
     text('passkeyStatus', s.passkey?.enabled ? '已启用' : '未启用'); text('passkeyReason', s.passkey?.reason ?? '该能力尚未启用');
     text('totpStatus', security.totp_enabled ? '已绑定' : '未提供状态'); text('kekSource', security.kek_source ?? '服务端未提供来源状态');
-    const sessions = Array.isArray(security.sessions) ? security.sessions : state.session ? [state.session] : [];
-    if (!sessions.length) empty('sessionList', '未提供会话列表');
-    else $('sessionList').replaceChildren(...sessions.map(s => row(s.username ?? '管理员会话', `到期 ${date(s.expires_at ?? s.expiresAt)} · ${s.ip ?? '当前安全会话'}`, [button(s.current === false ? '强制登出未启用' : '退出当前会话', s.current === false ? () => toast('该能力尚未启用') : logout)])));
+    loadSessions();
     const passwordLogin = s.password_login ?? {};
     $('passwordLoginToggle').checked = passwordLogin.enabled === true;
     text('passwordLoginReason', passwordLogin.revealable === false
@@ -276,7 +387,7 @@ async function loadSettings() {
 function showLogin() {
   state.session = null; state.source?.close(); state.source = null;
   state.devices = []; state.pending = []; state.providers = []; state.policies = []; state.audit = []; state.credentials = [];
-  $('loginScreen').hidden = false; $('appMain').inert = true; $('logoutButton').hidden = true;
+  $('loginScreen').hidden = false; $('setupScreen').hidden = true; $('appMain').inert = true; $('logoutButton').hidden = true;
   text('apiStatus', '需要登录');
 }
 async function connect() {
@@ -288,6 +399,12 @@ async function connect() {
 // side trust decision.
 async function bootstrap() {
   await api.csrf();
+  // A brand-new deployment has no administrator yet. The server answers this
+  // only to a genuine loopback visitor, so a remote visitor cannot enter setup.
+  try {
+    const state = await api.request('/auth/bootstrap');
+    if (state?.required === true) return showSetup(state.username ?? 'admin');
+  } catch { /* older servers: fall through to the normal gate */ }
   // Always ask the server for the desktop bootstrap. The native host marker arrives
   // asynchronously (it is injected on the navigation-complete event, which may fire
   // after this module runs), so a client-side window check would race with it. The
@@ -296,6 +413,40 @@ async function bootstrap() {
   try { await api.request('/auth/desktop-session', { method: 'POST' }); } catch { /* not a desktop host, or password login is on */ }
   await connect();
 }
+
+// Setup is a one-shot, local-only ceremony. The TOTP seed is generated here with
+// the browser's CSPRNG so the server never has to transmit a fresh secret to a
+// display channel it is meant to protect.
+function randomBase32(bytes = 20) {
+  const raw = new Uint8Array(bytes); crypto.getRandomValues(raw);
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, value = 0, out = '';
+  for (const byte of raw) {
+    value = (value << 8) | byte; bits += 8;
+    while (bits >= 5) { out += alphabet[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
+  return out;
+}
+function showSetup(username) {
+  state.bootstrapUser = username;
+  $('loginScreen').hidden = true; $('setupScreen').hidden = false; $('appMain').inert = true;
+  const seed = $('setupSeed'); if (!seed.value) seed.value = randomBase32();
+  text('apiStatus', '需要初始化'); $('setupToken').focus();
+}
+function setupBody() {
+  const token = $('setupToken').value.trim();
+  const password = $('setupPassword').value;
+  const confirmation = $('setupPasswordConfirm').value;
+  const seed = $('setupSeed').value.trim().toUpperCase().replace(/ /g, '');
+  if (!token) throw new Error('请填写服务端打印的一次性引导码');
+  if (password.length < 8) throw new Error('管理员密码至少 8 位');
+  if (password !== password.trim()) throw new Error('密码首尾不能是空白字符');
+  if (password !== confirmation) throw new Error('两次输入的密码不一致');
+  if (!/^[A-Z2-7]{16,64}$/.test(seed)) throw new Error('TOTP 密钥格式无效');
+  return { token, password, seed };
+}
+
 async function logout() { await api.request('/auth/logout', { method: 'POST', body: {} }); showLogin(); }
 async function refreshCurrent() {
   if (!state.session) return;
@@ -358,8 +509,19 @@ window.addEventListener('hufu:enroll-result', event => {
   const result = event?.detail;
   if (!result || typeof result !== 'object') return;
   const status = $('enrollStatus'); status.hidden = false;
-  text('enrollStatus', typeof result.message === 'string' ? result.message : '接入完成');
-  if (result.ok) toast('已在本机发起接入，请在设备页批准该请求');
+  const code = typeof result.approvalCode === 'string' && /^[0-9]{8}$/.test(result.approvalCode) ? result.approvalCode : '';
+  // The approval code exists only in the CLI's output (the server keeps a hash),
+  // so without showing it here the operator would have to hunt for a terminal.
+  text('enrollStatus', (typeof result.message === 'string' ? result.message : '接入完成') + (code ? `（短码 ${code}）` : ''));
+  if (code) {
+    $('enrollApproval').hidden = false; text('enrollApprovalCode', code);
+    // Refresh the queue and hand the operator straight to the approval form.
+    state.approvalCode = code;
+    if (state.view !== 'devices') navigate('devices'); else safely(loadDevices);
+    toast('已在本机发起接入；短码已填入，请核对主机名后批准');
+  } else if (result.ok) {
+    toast('已在本机发起接入，请在设备页批准该请求');
+  }
 });
 $('copyAdminSpki').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('adminSpkiFingerprint').textContent); toast('已复制管理入口证书指纹'); }));
 $('killToggle').addEventListener('click', () => confirmAction(state.kill ? '确认解除全局熔断' : '确认开启全局熔断', state.kill ? '解除后新授权和代理请求将恢复，仍需满足设备状态和显式 ACL。' : '将立即阻断所有新授权并中断活跃代理流。管理入口保持可用。', '/kill-switch', 'PUT', { enabled: !state.kill }, true, loadOverview));
@@ -369,6 +531,23 @@ for (const id of ['policyDeviceFilter', 'policyProviderFilter']) $(id).addEventL
 $('applyAuditFilters').addEventListener('click', () => safely(loadAudit)); $('refreshCredentials').addEventListener('click', () => safely(loadCredentials));
 $('exportAuditJSON').addEventListener('click', () => exportAudit('json')); $('exportAuditCSV').addEventListener('click', () => exportAudit('csv'));
 $('logoutButton').addEventListener('click', () => safely(logout));
+$('setupForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const submit = $('setupSubmit'); submit.disabled = true;
+  let body;
+  try { body = setupBody(); } catch (error) { toast(error.message); submit.disabled = false; return; }
+  try {
+    const created = await api.request('/auth/bootstrap', { method: 'POST', body });
+    // The seed stays in the field so the operator can copy it; the password does not.
+    $('setupPassword').value = ''; $('setupPasswordConfirm').value = ''; $('setupToken').value = '';
+    await navigator.clipboard?.writeText(body.seed).catch(() => {});
+    text('setupMessage', `管理员 ${created?.username ?? 'admin'} 已创建。请先用认证器核对新密钥，再用密码 + TOTP 登录。`);
+    toast('初始化完成；请立即把 TOTP 密钥加入认证器');
+    $('setupScreen').hidden = true; $('loginScreen').hidden = false;
+    $('loginUsername').value = created?.username ?? 'admin'; $('loginPassword').focus();
+  } catch (error) { text('setupMessage', errorMessage(error)); }
+  finally { body && (body.password = ''); submit.disabled = false; }
+});
 $('loginForm').addEventListener('submit', async event => {
   event.preventDefault(); const form = event.currentTarget; const submit = form.querySelector('button'); submit.disabled = true;
   const body = { username: $('loginUsername').value, password: $('loginPassword').value, totp: $('loginTotp').value };
@@ -407,10 +586,34 @@ $('revealCredentials').addEventListener('click', () => safely(async () => {
 $('copyCredentialPassword').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('credentialPassword').textContent); toast('已复制密码'); }));
 $('copyCredentialTotp').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('credentialTotp').textContent); toast('已复制 TOTP 种子'); }));
 $('adminAuthForm').addEventListener('submit', event => {
-  event.preventDefault(); $('newAdminPassword').value = '';
-  toast('在线修改管理员密码在当前版本尚未启用，本次未做任何修改');
+  event.preventDefault();
+  const form = event.currentTarget;
+  const input = $('newAdminPassword');
+  const password = input.value; input.value = '';
+  if (!password) return toast('请填写新密码');
+  // Rotating the password invalidates every session issued against the old one,
+  // including this one, so the operator is told to sign in again afterwards.
+  // `safely` already routes failures to the toast and re-shows login on 401, so
+  // the flow below must not swallow a second error by re-running the success path.
+  safely(async () => {
+    await recheck(form);
+    await api.request('/settings/auth', { method: 'PUT', body: { password } });
+    toast('管理员密码已更新；原有会话已失效，请使用新密码重新登录');
+    setTimeout(showLogin, 400);
+  });
 });
-for (const id of ['manageTotp', 'managePasskey']) $(id).addEventListener('click', () => toast('该能力尚未启用；请使用已配置的安全认证方式'));
+function totpRotateForm() {
+  modal('轮换 TOTP 绑定', [help('请先在认证器中新建条目并输入它显示的密钥；保存后请立即验证一次新动态码。服务端只保存加密后的种子，不会回显。'), field('totp_seed', '新的 TOTP 密钥（Base32）'), passwordField()], async form => {
+    await recheck(form);
+    await api.request('/settings/auth', { method: 'PUT', body: { totp_seed: form.elements.namedItem('totp_seed').value.trim() } });
+    toast('TOTP 已轮换；原有会话已失效，请用新动态码重新登录');
+    setTimeout(showLogin, 400);
+  }, '保存并轮换', true);
+}
+for (const id of ['manageTotp', 'managePasskey']) $(id).addEventListener('click', () => {
+  if (id === 'manageTotp') return totpRotateForm();
+  toast('该能力尚未启用；请使用已配置的安全认证方式');
+});
 $('modalClose').addEventListener('click', () => closeModal()); document.querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', () => closeModal()));
 $('modalForm').addEventListener('submit', async event => {
   event.preventDefault(); if (modalBusy || !modalSubmit) return; modalBusy = true; $('modalSubmit').disabled = true;

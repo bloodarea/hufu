@@ -1,9 +1,11 @@
 // Provider Admin handlers store write-only credentials with per-row envelope encryption.
-// GET never selects envelopes or config_json; deleting referenced/history-bearing providers fails closed.
+// GET projects only supported public configuration and never selects credential envelopes.
+// Deleting referenced/history-bearing providers fails closed.
 package runtime
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,17 +19,18 @@ import (
 
 type adminProviderView struct {
 	admin.ProviderView
-	Kind       string `json:"kind"`
-	BaseURL    string `json:"base_url"`
-	Status     string `json:"status"`
-	Configured bool   `json:"credential_configured"`
-	ExpiresAt  int64  `json:"expires_at"`
-	CreatedAt  int64  `json:"created_at"`
-	UpdatedAt  int64  `json:"updated_at"`
+	Kind       string              `json:"kind"`
+	BaseURL    string              `json:"base_url"`
+	Status     string              `json:"status"`
+	Configured bool                `json:"credential_configured"`
+	ExpiresAt  int64               `json:"expires_at"`
+	CreatedAt  int64               `json:"created_at"`
+	UpdatedAt  int64               `json:"updated_at"`
+	Config     adminProviderConfig `json:"config"`
 }
 
 func (r *Runtime) getProviders(w http.ResponseWriter, req *http.Request) {
-	rows, err := r.db.QueryContext(req.Context(), `SELECT id,name,kind,base_url,status,(secrets_ciphertext IS NOT NULL OR secret_backend='vault_kv'),token_expires_at,created_at,updated_at FROM providers ORDER BY created_at,id LIMIT 200`)
+	rows, err := r.db.QueryContext(req.Context(), `SELECT id,name,kind,base_url,status,(secrets_ciphertext IS NOT NULL OR secret_backend='vault_kv'),token_expires_at,created_at,updated_at,config_json FROM providers ORDER BY created_at,id LIMIT 200`)
 	if err != nil {
 		adminError(w, 503, "providers_unavailable")
 		return
@@ -36,7 +39,8 @@ func (r *Runtime) getProviders(w http.ResponseWriter, req *http.Request) {
 	result := make([]adminProviderView, 0)
 	for rows.Next() {
 		var p adminProviderView
-		if rows.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Status, &p.Configured, &p.ExpiresAt, &p.CreatedAt, &p.UpdatedAt) != nil {
+		var rawConfig string
+		if rows.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.Status, &p.Configured, &p.ExpiresAt, &p.CreatedAt, &p.UpdatedAt, &rawConfig) != nil {
 			adminError(w, 503, "providers_unavailable")
 			return
 		}
@@ -45,6 +49,7 @@ func (r *Runtime) getProviders(w http.ResponseWriter, req *http.Request) {
 		if !safeProviderURL(p.BaseURL) {
 			p.BaseURL = ""
 		}
+		p.Config = publicProviderConfig(p.Kind, p.BaseURL, rawConfig)
 		result = append(result, p)
 	}
 	if rows.Err() != nil {
@@ -55,14 +60,15 @@ func (r *Runtime) getProviders(w http.ResponseWriter, req *http.Request) {
 }
 func safeProviderURL(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && u.Opaque == ""
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && !strings.Contains(raw, "#") && u.Opaque == ""
 }
 
 type adminProviderInput struct {
-	Name       string `json:"name"`
-	Kind       string `json:"kind"`
-	BaseURL    string `json:"base_url"`
-	Credential string `json:"credential"`
+	Name       string          `json:"name"`
+	Kind       string          `json:"kind"`
+	BaseURL    string          `json:"base_url"`
+	Credential string          `json:"credential"`
+	Config     json.RawMessage `json:"config"`
 }
 
 func (r *Runtime) createProvider(w http.ResponseWriter, req *http.Request) {
@@ -84,6 +90,20 @@ func (r *Runtime) createProvider(w http.ResponseWriter, req *http.Request) {
 		adminError(w, 400, "unsupported_provider_kind")
 		return
 	}
+	config := providerRuntimeConfig{}
+	if input.Config != nil {
+		var ok bool
+		config, ok = parseAdminProviderConfig(input.Kind, input.BaseURL, input.Config)
+		if !ok {
+			adminError(w, 400, "invalid_provider_config")
+			return
+		}
+	}
+	rawConfig, err := json.Marshal(config)
+	if err != nil {
+		adminError(w, 503, "providers_unavailable")
+		return
+	}
 	id := uuid.NewString()
 	envelope, err := r.encryptProvider(req, id, input.Credential)
 	if err != nil {
@@ -99,7 +119,7 @@ func (r *Runtime) createProvider(w http.ResponseWriter, req *http.Request) {
 			return apiError(409, "provider_name_conflict")
 		}
 		now := time.Now().Unix()
-		_, err := tx.ExecContext(req.Context(), `INSERT INTO providers(id,name,kind,base_url,dek_wrapped,dek_wrapped_nonce,secrets_ciphertext,secrets_nonce,kek_version,crypto_version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, input.Name, input.Kind, input.BaseURL, envelope.WrappedDEK, envelope.WrappedDEKNonce, envelope.Ciphertext, envelope.Nonce, envelope.KEKVersion, envelope.CryptoVersion, now, now)
+		_, err := tx.ExecContext(req.Context(), `INSERT INTO providers(id,name,kind,base_url,config_json,dek_wrapped,dek_wrapped_nonce,secrets_ciphertext,secrets_nonce,kek_version,crypto_version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, input.Name, input.Kind, input.BaseURL, string(rawConfig), envelope.WrappedDEK, envelope.WrappedDEKNonce, envelope.Ciphertext, envelope.Nonce, envelope.KEKVersion, envelope.CryptoVersion, now, now)
 		return err
 	}) {
 		return

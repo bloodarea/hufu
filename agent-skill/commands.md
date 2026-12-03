@@ -4,7 +4,7 @@ All names, flag types, aliases, and usage forms below were checked against the r
 
 ## Root and shared flags
 
-Usage: `hufu [command]`. Root commands: `bind`, `completion`, `exec`, `git-helper`, `help`, `status`, `trust`.
+Usage: `hufu [command]`. Root commands: `bind`, `completion`, `connect`, `exec`, `git-helper`, `help`, `status`, `trust`.
 
 | Flag | Type / default | Meaning |
 | --- | --- | --- |
@@ -27,6 +27,16 @@ Usage: `hufu bind [flags]`. No positional arguments.
 | `--help`, `-h` | bool | Help for bind. |
 
 Source-confirmed: requires a tunnel endpoint and an already verified pin. The CLI owns device-key creation/loading, the 32-byte challenge request, and Ed25519 proof-of-possession. Do not manually manufacture protocol fields or pass them as flags. Success returns an 8-digit short code with `status: pending`; an authorized server operator must approve it. Approval does not add resource policies.
+
+## connect
+
+Usage: `hufu connect <access-code> [flags]`. One command replaces the `trust add` + `bind` pair: it verifies the access code, pins the tunnel SPKI it carries, and requests enrollment.
+
+| Flag | Type | Meaning |
+| --- | --- | --- |
+| `--json` | bool | Emit the access result as JSON. |
+
+The access code (shape `HU1-…`) is the only trust source and must come from the server's local display out of band; never take it from a network message. A code whose pin disagrees with an already pinned server is refused rather than overwriting the existing pin — rotating a server certificate is an explicit `hufu trust add` decision. Success means the enrollment request is pending, **not** that the device is approved or authorized; approval and an explicit policy grant still follow.
 
 ## status
 

@@ -211,7 +211,7 @@ func TestAdminWireEveryBusinessRouteHTTP(t *testing.T) {
 	provider, _ := c.provider(t, "route-provider")
 	replacement := wireSyntheticCredential(t)
 	c.call(t, "PUT", "/api/v1/providers/"+provider+"/credentials", wireJSON(t, map[string]string{"credential": replacement}), 204)
-	c.call(t, "POST", "/api/v1/providers/"+provider+"/rotate", "{}", 501)
+	c.call(t, "POST", "/api/v1/providers/"+provider+"/rotate", "{}", 204)
 	policy := wireID(t, c.call(t, "POST", "/api/v1/policies", wirePolicy(t, device, provider), 201))
 	c.call(t, "PUT", "/api/v1/policies/"+policy, wirePolicy(t, device, provider), 204)
 	read, err := c.r.Authorize(t.Context(), authz.Request{DeviceID: device, ProviderID: provider, Method: "GET", RawPath: "/@scope/pkg"})
@@ -227,7 +227,7 @@ func TestAdminWireEveryBusinessRouteHTTP(t *testing.T) {
 	for _, path := range []string{"overview", "devices", "providers", "policies", "credentials", "settings", "audit", "kill-switch"} {
 		c.call(t, "GET", "/api/v1/"+path, "", 200)
 	}
-	c.call(t, "PUT", "/api/v1/settings/auth", "{}", 501)
+	c.call(t, "PUT", "/api/v1/settings/auth", "{}", 400)
 	c.call(t, "POST", "/api/v1/devices/"+device+"/pause", "{}", 204)
 	c.call(t, "POST", "/api/v1/devices/"+device+"/resume", "{}", 204)
 	c.credential(t, "route-credential", device, provider)
@@ -254,7 +254,7 @@ func TestAdminWireEveryBusinessRouteHTTP(t *testing.T) {
 
 func TestAdminWireAuthenticationCSRFFirstAndStepUpMatrix(t *testing.T) {
 	c := newAdminWireClient(t)
-	// Every real business route is behind the frozen middleware, including its two 501 handlers.
+	// Every real business route is behind the frozen middleware.
 	for _, route := range admin.Routes() {
 		if route.Permission == admin.Public || strings.Contains(route.Path, "/auth/") || route.Path == "/api/v1/session" {
 			continue
@@ -447,7 +447,7 @@ func wireSnapshot(t *testing.T, r *Runtime) map[string][32]byte {
 	return result
 }
 func TestAdminWireEveryCriticalMutationAuditFailureRollsBack(t *testing.T) {
-	for _, operation := range []string{"provider-create", "provider-replace", "provider-delete", "policy-create", "policy-update", "policy-delete", "approve", "pause", "resume", "revoke", "retry-revoke", "kill-switch"} {
+	for _, operation := range []string{"provider-create", "provider-replace", "provider-rotate", "provider-delete", "policy-create", "policy-update", "policy-delete", "approve", "pause", "resume", "revoke", "retry-revoke", "kill-switch", "auth-rotate"} {
 		t.Run(operation, func(t *testing.T) {
 			c := newAdminWireClient(t)
 			c.step(t, true)
@@ -466,6 +466,17 @@ func TestAdminWireEveryCriticalMutationAuditFailureRollsBack(t *testing.T) {
 				method = "PUT"
 				path = "/api/v1/providers/" + provider + "/credentials"
 				body = wireJSON(t, map[string]string{"credential": wireSyntheticCredential(t)})
+			case "provider-rotate":
+				path = "/api/v1/providers/" + provider + "/rotate"
+			case "auth-rotate":
+				method = "PUT"
+				path = "/api/v1/settings/auth"
+				body = wireJSON(t, map[string]string{"password": "synthetic-rollback-password"})
+				// The route needs a provisioned administrator to rotate; without one
+				// the handler would fail before it ever reaches the audit sink.
+				if _, err := c.r.ProvisionAdmin(t.Context(), "test-admin", []byte("synthetic-existing-password"), time.Now()); err != nil {
+					t.Fatal(err)
+				}
 			case "provider-delete":
 				method = "DELETE"
 				path = "/api/v1/providers/" + unused

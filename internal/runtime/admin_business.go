@@ -79,13 +79,6 @@ func requireAffected(result sql.Result, err error) error {
 	}
 	return nil
 }
-func (r *Runtime) providerRotate(w http.ResponseWriter, _ *http.Request) {
-	adminError(w, http.StatusNotImplemented, "provider_rotation_not_implemented")
-}
-func (r *Runtime) settingsAuth(w http.ResponseWriter, _ *http.Request) {
-	// TOTP enrollment confirmation and atomic session invalidation require a separate contract.
-	adminError(w, http.StatusNotImplemented, "auth_reenrollment_not_implemented")
-}
 
 type adminGatewayView struct {
 	Status               string `json:"status"`
@@ -139,14 +132,14 @@ func (r *Runtime) getOverview(w http.ResponseWriter, req *http.Request) {
 		Gateway adminGatewayView `json:"gateway"`
 		Metrics adminMetricsView `json:"metrics"`
 	}{
-		adminGatewayView{status, r.tunnelAddr, r.adminURL, pin, r.fingerprint, r.accessCode(pin)}, m})
+		adminGatewayView{status, r.advertisedTunnelAddr(), r.adminURL, pin, r.fingerprint, r.accessCode(pin)}, m})
 }
 
 // accessCode renders the enrollment code for the current tunnel address and pin.
 // An encoding failure is reported as an empty value rather than a wrong code,
 // because a malformed code would be transcribed and then rejected at connect time.
 func (r *Runtime) accessCode(tunnelPin string) string {
-	code, err := tunnel.EncodeConnectCode(r.tunnelAddr, tunnelPin)
+	code, err := tunnel.EncodeConnectCode(r.advertisedTunnelAddr(), tunnelPin)
 	if err != nil {
 		return ""
 	}

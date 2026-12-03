@@ -67,7 +67,7 @@
       <section class="gwcard" aria-labelledby="gatewayTitle">
         <div class="gwcard-main">
           <div class="gw-emblem" aria-hidden="true"><span></span><span></span><span></span></div>
-          <div class="gw-copy"><span class="eyebrow">SECURE GATEWAY</span><h2 id="gatewayTitle">虎符业务隧道</h2><p><span class="led" id="gatewayLed"></span><span id="gatewayStatus">读取服务状态…</span><span class="sep-dot">·</span><code id="gatewayPort">:443</code></p></div>
+          <div class="gw-copy"><span class="eyebrow">SECURE GATEWAY</span><h2 id="gatewayTitle">虎符业务隧道</h2><p><span class="led" id="gatewayLed"></span><span id="gatewayStatus">读取服务状态…</span><span class="sep-dot">·</span><code id="gatewayPort">:9443</code></p></div>
         </div>
         <div class="gw-details">
           <div class="gw-detail"><span class="detail-label">管理入口</span><code class="copyable" id="adminOrigin">—</code></div>
@@ -75,7 +75,8 @@
           <div class="gw-detail"><span class="detail-label">客户端信任指纹（hufu trust add 用）</span><code class="copyable fingerprint" id="spkiFingerprint">未提供</code><button type="button" class="text copy-button" id="copyTrust" disabled>复制信任命令</button></div>
           <div class="snip-wrap" id="trustSnippet" hidden><code class="copyable" id="trustCommand"></code><span>仅包含公钥指纹，可粘贴到受信任客户端</span></div>
           <div class="gw-detail"><span class="detail-label">接入码（在客户端执行 hufu connect &lt;接入码&gt;）</span><code class="copyable fingerprint" id="accessCode">未提供</code><button type="button" class="text copy-button" id="copyAccessCode" disabled>复制接入码</button><button type="button" class="text copy-button" id="enrollLocal" disabled>本机接入</button><button type="button" class="text copy-button" id="chooseCli" disabled>选择 CLI 路径</button></div>
-          <div class="snip-wrap" id="accessSnippet" hidden><code class="copyable" id="accessCommand"></code><span>接入码是带外信任根：请在本机抄录或扫码，不要经网络传输</span><span id="enrollStatus" hidden></span><span id="cliPathState" hidden></span></div>
+          <div class="snip-wrap" id="accessSnippet" hidden><code class="copyable" id="accessCommand"></code><span>接入码是带外信任根：请在本机抄录或扫码，不要经网络传输</span><span id="enrollStatus" hidden></span><span id="enrollApproval" class="approval-hint" hidden>审批短码 <code id="enrollApprovalCode">—</code>（本机验证通过后到「设备」页批准）</span><span id="cliPathState" hidden></span></div>
+          <div class="gw-detail qr-row" id="accessQrRow" hidden><span class="detail-label">用客户端 App 扫描接入码</span><img id="accessQr" class="access-qr" alt="Hufu 接入码二维码" width="192" height="192"><span class="hint">二维码只包含服务端地址与公钥指纹；扫描后仍需管理员审批设备并授予显式权限。</span></div>
         </div>
       </section>
       <section class="led-strip" id="overviewMetrics" aria-label="网关指标">
@@ -142,8 +143,8 @@
         <div class="row pref"><div class="who"><div class="name">TOTP 绑定 / 轮换</div><div class="sub" id="totpStatus">读取安全状态…</div></div><button type="button" class="button subtle" id="manageTotp">管理能力状态</button></div>
         <div class="row pref"><div class="who"><div class="name">Passkey 管理</div><div class="sub">注册与移除需要服务端提供管理能力；登录可使用已配置的 Passkey</div></div><button type="button" class="button subtle" id="managePasskey">管理能力状态</button></div>
         <div class="row pref"><div class="who"><div class="name">KEK 来源（只读）</div><div class="sub">仅展示来源类型，不展示密钥材料</div></div><code id="kekSource">—</code></div>
-      </div><div class="section-head session-head"><h2>会话列表</h2><span class="hint">当前会话可退出；跨会话强制登出等待服务端能力</span></div><div class="list" id="sessionList"><p class="empty-state">读取会话…</p></div></section>
-      <section class="settings-panel" id="settings-network" role="tabpanel" hidden><div class="list prefs"><div class="row pref"><div class="who"><div class="name">管理监听</div><div class="sub">HTTPS 管理入口状态</div></div><code id="networkOrigin">—</code></div><div class="row pref"><div class="who"><div class="name">业务隧道端口</div><div class="sub">只读展示，修改需服务端策略</div></div><code id="networkTunnel">:443</code></div><div class="row pref"><div class="who"><div class="name">允许私网段</div><div class="sub">由管理员服务配置；本页不启用任意目标</div></div><span class="pill">服务端管理</span></div></div></section>
+      </div><div class="section-head session-head"><h2>会话列表</h2><span class="hint">列出当前账号的全部会话；强制登出需要最近一次管理员复核</span></div><div class="list" id="sessionList"><p class="empty-state">读取会话…</p></div></section>
+      <section class="settings-panel" id="settings-network" role="tabpanel" hidden><div class="list prefs"><div class="row pref"><div class="who"><div class="name">管理监听</div><div class="sub">HTTPS 管理入口状态</div></div><code id="networkOrigin">—</code></div><div class="row pref"><div class="who"><div class="name">业务隧道端口</div><div class="sub">只读展示，修改需服务端策略</div></div><code id="networkTunnel">:9443</code></div><div class="row pref"><div class="who"><div class="name">允许私网段</div><div class="sub">由管理员服务配置；本页不启用任意目标</div></div><span class="pill">服务端管理</span></div></div></section>
       <section class="settings-panel" id="settings-appearance" role="tabpanel" hidden><div class="list prefs">
         <div class="row pref"><div class="who"><div class="name">外观主题</div><div class="sub">跟随系统、浅色或深色</div></div><div class="seg-control" role="group" aria-label="外观主题"><button type="button" data-theme-choice="system">System</button><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button></div></div>
         <div class="row pref"><div class="who"><div class="name">高对比度</div><div class="sub">提高边界、焦点与状态标签对比</div></div><label class="switch"><input id="highContrast" type="checkbox"><span aria-hidden="true"></span><span class="sr-only">高对比度</span></label></div>
@@ -153,6 +154,24 @@
       <section class="settings-panel" id="settings-about" role="tabpanel" hidden><div class="list prefs"><div class="row pref"><div class="who"><div class="name">虎符管理控制台</div><div class="sub">服务端控制面 · 默认拒绝访问控制</div></div><span class="pill" id="aboutVersion">—</span></div><div class="row pref"><div class="who"><div class="name">开源许可</div><div class="sub" id="aboutLicense">读取许可信息…</div></div></div><div class="row pref"><div class="who"><div class="name">服务端公钥指纹</div><div class="sub">用于设备信任登记；不是上游凭据</div></div><code class="copyable" id="aboutFingerprint">未配置</code></div><div class="row pref"><div class="who"><div class="name">运行模式</div><div class="sub">Web 管理入口</div></div><code id="aboutMode">—</code></div></div></section>
     </section>
   </main>
+
+  <section class="login-screen" id="setupScreen" aria-labelledby="setupTitle" hidden>
+    <div class="login-card">
+      <div class="login-mark">虎</div><p class="eyebrow">HUFU ADMIN / FIRST RUN</p><h1 id="setupTitle">初始化管理员</h1>
+      <p class="view-subtitle">首次启动需要一次本机操作确认，远程访客无法完成此步骤。</p>
+      <p class="modal-help">在这台机器上打开终端，运行服务端提示的 <code>hufud bootstrap</code> 命令取得一次性代码，然后填入下方。</p>
+      <form id="setupForm" autocomplete="off">
+        <label>一次性引导码<input id="setupToken" name="token" autocomplete="off" spellcheck="false" required></label>
+        <label>管理员密码<input id="setupPassword" name="password" type="password" autocomplete="new-password" required></label>
+        <label>确认密码<input id="setupPasswordConfirm" name="password_confirm" type="password" autocomplete="new-password" required></label>
+        <label>TOTP 密钥（本页本地生成，可直接粘贴到认证器）<input id="setupSeed" name="seed" autocomplete="off" spellcheck="false" required></label>
+        <p class="modal-help">该密钥在本浏览器本地生成，不在页面之间传输前不会离开本机；服务端只保存加密副本。</p>
+        <button type="submit" class="button primary full-width" id="setupSubmit">创建管理员并继续</button>
+      </form>
+      <p class="login-message" id="setupMessage" role="status" aria-live="polite"></p>
+      <p class="login-security">若暂时无法完成本机确认，可关闭页面；服务端不会在未完成引导时开放管理会话。</p>
+    </div>
+  </section>
 
   <section class="login-screen" id="loginScreen" aria-labelledby="loginTitle" hidden>
     <div class="login-card">

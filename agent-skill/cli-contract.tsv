@@ -3,6 +3,7 @@ command|completion|fish
 command|completion|powershell
 command|completion|zsh
 command|root|bind
+command|root|connect
 command|root|completion
 command|root|exec
 command|root|git-helper
@@ -16,6 +17,12 @@ flag|bind|global|--spki-pin-only|bool|-
 flag|bind|global|--timeout|duration|-
 flag|bind|local|--help|bool|-h
 flag|bind|local|--json|bool|-
+flag|connect|global|--data-dir|string|-
+flag|connect|global|--server|string|-
+flag|connect|global|--spki-pin-only|bool|-
+flag|connect|global|--timeout|duration|-
+flag|connect|local|--help|bool|-h
+flag|connect|local|--json|bool|-
 flag|completion bash|global|--data-dir|string|-
 flag|completion bash|global|--server|string|-
 flag|completion bash|global|--spki-pin-only|bool|-
@@ -96,6 +103,7 @@ usage|completion fish|hufu completion fish [flags]
 usage|completion powershell|hufu completion powershell [flags]
 usage|completion zsh|hufu completion zsh [flags]
 usage|completion|hufu completion [command]
+usage|connect|hufu connect <access-code> [flags]
 usage|exec|hufu exec [options] -- <npm|git> [args...] [flags]
 usage|git-helper|hufu git-helper <get|store|erase> [flags]
 usage|help|hufu help [command] [flags]

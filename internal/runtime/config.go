@@ -22,6 +22,12 @@ import (
 
 const defaultKEKVersion uint32 = 1
 
+// defaultTunnelAddr is deliberately unprivileged: binding :443 needs root on
+// Linux and fails outright in an unprivileged container, so a fresh install
+// would die before the operator ever sees the console. Deployments that need
+// the conventional port pass --tunnel-listen explicitly.
+const defaultTunnelAddr = ":9443"
+
 // Config contains public settings and optional injectable dependencies for tests.
 // IdentityPassphrase is used only when the operator explicitly selects an encrypted
 // identity file; callers should clear it after Open returns.
@@ -70,7 +76,7 @@ func LoadConfig() (Config, error) {
 		DataDir:            dataDir,
 		DatabasePath:       os.Getenv("HUFU_DATABASE_PATH"),
 		AdminAddr:          envOr("HUFU_ADMIN_ADDR", "127.0.0.1:8443"),
-		TunnelAddr:         envOr("HUFU_TUNNEL_ADDR", ":443"),
+		TunnelAddr:         envOr("HUFU_TUNNEL_ADDR", defaultTunnelAddr),
 		KEKVersion:         version,
 		IdentityFilePath:   os.Getenv("HUFU_IDENTITY_FILE"),
 		IdentityPassphrase: []byte(os.Getenv("HUFU_IDENTITY_PASSPHRASE")),
@@ -102,7 +108,7 @@ func (c Config) normalized() (Config, error) {
 		c.AdminAddr = admin.DefaultListenAddr
 	}
 	if c.TunnelAddr == "" {
-		c.TunnelAddr = ":443"
+		c.TunnelAddr = defaultTunnelAddr
 	}
 	if c.KEKVersion == 0 {
 		c.KEKVersion = defaultKEKVersion
@@ -138,16 +144,19 @@ func (c Config) keyProvider() (secret.KeyProvider, error) {
 	if _, ok := os.LookupEnv("HUFU_KEK"); ok {
 		return secret.NewEnvKeyProvider(c.KEKVersion, c.Logger)
 	}
-	saltPath := os.Getenv("HUFU_TTY_SALT_FILE")
-	if saltPath == "" {
-		saltPath = filepath.Join(c.DataDir, "kek-salt")
+	// No explicit source: create and reuse an owner-only key file inside the
+	// data directory. A deployment that cannot satisfy the file permission policy
+	// fails closed; it never falls back to a derived or plaintext key.
+	path := filepath.Join(c.DataDir, localKEKFileNameFor(c.KEKVersion))
+	if _, err := ensureLocalKEKFile(path, c.KEKVersion); err != nil {
+		return nil, err
 	}
-	salt, err := loadOrCreateSalt(saltPath)
+	keys, err := secret.NewFileKeyProvider(path, c.KEKVersion)
 	if err != nil {
 		return nil, err
 	}
-	defer clear(salt)
-	return secret.NewTTYKeyProvider(c.KEKVersion, salt)
+	c.Logger.Printf("hufud: KEK source=local-file version=%d (data directory is key material; back it up separately)", c.KEKVersion)
+	return keys, nil
 }
 
 func loadOrCreateSalt(path string) ([]byte, error) {

@@ -15,6 +15,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -30,11 +31,15 @@ const enrollmentTimeout = 90 * time.Second
 // errEnrollmentUnavailable reports that this build or host cannot enroll.
 var errEnrollmentUnavailable = errors.New("desktop: local enrollment is unavailable")
 
-// enrollmentResult is what the console displays; it never carries the code.
+// enrollmentResult is what the console displays. ApprovalCode carries the
+// server-issued one-time approval code, which exists only in the CLI's output:
+// the server stores just its HMAC, so it can never be read back from the UI. The
+// window must show it, or the operator has to go find a terminal to approve the
+// device it just enrolled.
 type enrollmentResult struct {
-	OK       bool
-	Message  string
-	Codesecs string
+	OK           bool
+	Message      string
+	ApprovalCode string
 }
 
 // enrollViaCLI runs the sibling hufu binary against the supplied access code and
@@ -45,7 +50,10 @@ func enrollViaCLI(ctx context.Context, hufuPath, accessCode, dataDir string) enr
 	}
 	ctx, cancel := context.WithTimeout(ctx, enrollmentTimeout)
 	defer cancel()
-	args := []string{"connect", accessCode}
+	// --json is load-bearing: the human output is prose, while the approval code
+	// is a field the window can display verbatim and prefill into the approval
+	// form. Parsing prose would break on any wording change.
+	args := []string{"connect", accessCode, "--json"}
 	if dataDir != "" {
 		args = append([]string{"--data-dir", dataDir}, args...)
 	}
@@ -60,9 +68,30 @@ func enrollViaCLI(ctx context.Context, hufuPath, accessCode, dataDir string) enr
 	if err != nil {
 		return enrollmentResult{Message: "接入未完成：" + firstLine(out)}
 	}
-	// The CLI already redacts secrets; the access code itself is removed here so
-	// the window never shows a value that doubles as a trust root.
-	return enrollmentResult{OK: true, Message: firstLine(out)}
+	// The CLI already redacts secrets; the access code itself is never echoed.
+	return enrollmentResult{OK: true, Message: firstLine(out), ApprovalCode: approvalCodeFromJSON(out)}
+}
+
+// approvalCodeFromJSON extracts the 8-digit approval code from `connect --json`.
+// A malformed payload yields "", which the console renders as "read it from the
+// CLI" rather than inventing a code that would fail after five wrong tries.
+func approvalCodeFromJSON(out []byte) string {
+	var payload struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(string(out))), &payload) != nil {
+		return ""
+	}
+	code := strings.TrimSpace(payload.Code)
+	if len(code) != 8 {
+		return ""
+	}
+	for _, r := range code {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return code
 }
 
 // clientEnv strips service-only variables before handing the environment to the
@@ -143,7 +172,7 @@ func accessCodeShape(code string) bool {
 // describeEnrollment renders the result for the console without the code.
 func describeEnrollment(result enrollmentResult) string {
 	if result.OK {
-		return "已在服务端申请接入：" + result.Message
+		return "已在服务端申请接入；请用下面的短码在「设备」页批准"
 	}
 	return result.Message
 }

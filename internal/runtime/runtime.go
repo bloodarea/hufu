@@ -67,6 +67,7 @@ type Runtime struct {
 	adminServeDone chan struct{}
 	adminURL       string
 	tunnelAddr     string
+	dbLock         *sqlite.FileLock
 	adminGate      sync.Mutex
 	adminAccepting bool
 	adminRequests  sync.WaitGroup
@@ -113,24 +114,37 @@ func open(ctx context.Context, cfg Config, requireIdentity bool) (*Runtime, erro
 	if err := os.MkdirAll(filepath.Dir(cfg.DatabasePath), 0o700); err != nil {
 		return nil, fmt.Errorf("runtime: create database directory: %w", err)
 	}
-	keys, err := cfg.keyProvider()
+	// The database is the authority after a KEK rotation: starting with the
+	// retired version must fail instead of decrypting with a retired key.
+	authority, err := ResolveKEKAuthority(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("runtime: configure KEK provider: %w", err)
+		return nil, err
 	}
+	cfg.KEKVersion = authority.Version
+	keys := authority.Keys
 	key, err := keys.Key(ctx, cfg.KEKVersion)
 	if err != nil {
 		return nil, fmt.Errorf("runtime: unlock KEK: %w", err)
 	}
 	clear(key)
 
-	db, err := sqlite.Open(ctx, cfg.DatabasePath)
+	// The daemon holds the shared side of the cross-process database lock for its
+	// whole lifetime, so an operator mutation must stop it (or wait) instead of
+	// rewriting the database under a live writer.
+	dbLock, err := sqlite.Acquire(ctx, cfg.DatabasePath, sqlite.LockShared)
 	if err != nil {
+		return nil, fmt.Errorf("runtime: acquire database lock: %w", err)
+	}
+	db, err := sqlite.OpenRuntime(ctx, cfg.DatabasePath)
+	if err != nil {
+		_ = dbLock.Release()
 		return nil, fmt.Errorf("runtime: open SQLite database: %w", err)
 	}
 	failed := true
 	defer func() {
 		if failed {
 			_ = db.Close()
+			_ = dbLock.Release()
 		}
 	}()
 	if err := sqlite.Migrate(ctx, db); err != nil {
@@ -140,7 +154,7 @@ func open(ctx context.Context, cfg Config, requireIdentity bool) (*Runtime, erro
 	bus := audit.NewBus(256, 64)
 	killSwitchCtx, killSwitchCancel := context.WithCancel(context.Background())
 	r := &Runtime{
-		cfg: cfg, db: db, keys: keys,
+		cfg: cfg, db: db, keys: keys, dbLock: dbLock,
 		bus: bus, writer: audit.NewWriter(audit.SQLiteSink{}, bus),
 		killSwitchCtx: killSwitchCtx, killSwitchCancel: killSwitchCancel,
 		tunnelConns: make(map[net.Conn]struct{}), tunnelSessions: make(map[*tunnel.Session]struct{}),
@@ -380,12 +394,14 @@ func (r *Runtime) adminHandler(origin string) (http.Handler, error) {
 	business := map[string]http.Handler{
 		"GET /api/v1/events":                         http.HandlerFunc(r.getEvents),
 		"GET /api/v1/kill-switch":                    http.HandlerFunc(r.getKillSwitch),
+		"GET /api/v1/access-code/qr":                 http.HandlerFunc(r.getAccessCodeQR),
 		"PUT /api/v1/kill-switch":                    http.HandlerFunc(r.putKillSwitch),
 		"GET /api/v1/devices":                        http.HandlerFunc(r.getDevices),
 		"GET /api/v1/audit":                          http.HandlerFunc(r.getAudit),
 		"GET /api/v1/overview":                       http.HandlerFunc(r.getOverview),
 		"GET /api/v1/providers":                      http.HandlerFunc(r.getProviders),
 		"POST /api/v1/providers":                     http.HandlerFunc(r.createProvider),
+		"PUT /api/v1/providers/{id}/config":          http.HandlerFunc(r.updateProviderConfig),
 		"PUT /api/v1/providers/{id}/credentials":     http.HandlerFunc(r.replaceProviderCredentials),
 		"POST /api/v1/providers/{id}/rotate":         http.HandlerFunc(r.providerRotate),
 		"DELETE /api/v1/providers/{id}":              http.HandlerFunc(r.deleteProvider),
@@ -400,6 +416,8 @@ func (r *Runtime) adminHandler(origin string) (http.Handler, error) {
 		"GET /api/v1/credentials":                    http.HandlerFunc(r.getCredentials),
 		"POST /api/v1/credentials/{id}/retry-revoke": http.HandlerFunc(r.retryCredentialRevoke),
 		"PUT /api/v1/settings/auth":                  http.HandlerFunc(r.settingsAuth),
+		"GET /api/v1/auth/bootstrap":                 http.HandlerFunc(r.getBootstrap),
+		"POST /api/v1/auth/bootstrap":                http.HandlerFunc(r.postBootstrap),
 	}
 	apiHandler, err := security.Handler(business)
 	if err != nil {
@@ -709,10 +727,7 @@ func (r *Runtime) shutdown(ctx context.Context) error {
 		r.tunnelCancel()
 	}
 	if !r.started.Load() {
-		if r.db != nil {
-			return r.db.Close()
-		}
-		return nil
+		return r.closeDatabase()
 	}
 	if r.adminServeDone != nil {
 		select {
@@ -765,10 +780,22 @@ func (r *Runtime) shutdown(ctx context.Context) error {
 	} else if r.adminServer != nil {
 		_ = r.adminServer.Close() // Close idle keep-alive connections after active requests drained.
 	}
+	return r.closeDatabase()
+}
+
+// closeDatabase releases the database handle first and only then the
+// cross-process lock: the lock must never be dropped while a writer can still
+// reach the file.
+func (r *Runtime) closeDatabase() error {
+	var err error
 	if r.db != nil {
-		return r.db.Close()
+		err = r.db.Close()
 	}
-	return nil
+	if r.dbLock != nil {
+		err = errors.Join(err, r.dbLock.Release())
+		r.dbLock = nil
+	}
+	return err
 }
 
 // Run starts a fresh runtime and waits for cancellation or a listener failure.

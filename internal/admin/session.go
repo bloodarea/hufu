@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 )
@@ -31,7 +32,15 @@ type Session struct {
 	// kind that may pass the desktop passwordless gate, and it is never
 	// password-verified, so step-up routes still demand a real recheck.
 	HostIssued bool `json:"-"`
+	// Ref is a random handle used to list and revoke one session without
+	// exposing its cookie or store key. It is never derived from either.
+	Ref     string `json:"-"`
+	revoked chan struct{}
 }
+
+// Revoked closes when this in-memory session is removed. Long-lived handlers
+// use it alongside their session expiry and request cancellation.
+func (s Session) Revoked() <-chan struct{} { return s.revoked }
 
 // SessionStore adapters must be concurrency-safe and atomically update password verification time.
 type SessionStore interface {
@@ -40,10 +49,41 @@ type SessionStore interface {
 	DeleteSession(context.Context, SessionKey) error
 	MarkPasswordVerified(context.Context, SessionKey, time.Time) error
 }
+
+// UserSessionInvalidator is the optional capability a session store must offer
+// before any route may rotate a credential. Rotating a password or a TOTP seed
+// invalidates every session minted against the old proof, so a store that cannot
+// enumerate and drop them must not allow the rotation to proceed at all.
+type UserSessionInvalidator interface {
+	DeleteSessionsFor(ctx context.Context, username string) error
+}
+
+// SessionSummary is the console projection of one live session. It carries no
+// cookie, key or credential material.
+type SessionSummary struct {
+	Ref        string    `json:"id"`
+	Username   string    `json:"username"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	HostIssued bool      `json:"host_issued"`
+}
+
+// SessionLister is the optional capability required by the sessions route.
+type SessionLister interface {
+	ListSessions(ctx context.Context, username string) ([]SessionSummary, error)
+	DeleteSessionRef(ctx context.Context, ref string) (bool, error)
+}
+
 type MemorySessions struct {
 	mu     sync.Mutex
+	authMu sync.Mutex
 	values map[SessionKey]Session
 	Clock  Clock
+}
+
+// LockAuthentication serializes proof and session issuance with credential changes.
+func (m *MemorySessions) LockAuthentication() func() {
+	m.authMu.Lock()
+	return m.authMu.Unlock
 }
 
 func NewMemorySessions() *MemorySessions { return &MemorySessions{values: map[SessionKey]Session{}} }
@@ -68,21 +108,95 @@ func (m *MemorySessions) SaveSession(_ context.Context, k SessionKey, s Session)
 	}
 	for k, v := range m.values {
 		if !v.ExpiresAt.After(now) {
-			delete(m.values, k)
+			m.removeLocked(k)
 		}
 	}
 	if len(m.values) >= 4096 {
 		return ErrUnavailable
 	}
+	m.removeLocked(k)
+	if s.Ref == "" {
+		ref, err := randomValue()
+		if err != nil {
+			return ErrUnavailable
+		}
+		s.Ref = ref
+	}
+	s.revoked = make(chan struct{})
 	m.values[k] = s
 	return nil
 }
 func (m *MemorySessions) DeleteSession(_ context.Context, k SessionKey) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.values, k)
+	m.removeLocked(k)
 	return nil
 }
+
+func (m *MemorySessions) removeLocked(k SessionKey) {
+	if s, exists := m.values[k]; exists {
+		delete(m.values, k)
+		close(s.revoked)
+	}
+}
+
+// DeleteSessionsFor drops every live session belonging to username. It backs the
+// credential-rotation route: once a password or TOTP seed changes, no session
+// issued against the old proof may keep working. Deleting sessions is idempotent
+// and never reports a failure for a user that simply had no live session.
+func (m *MemorySessions) DeleteSessionsFor(_ context.Context, username string) error {
+	if username == "" {
+		return ErrUnavailable
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, v := range m.values {
+		if v.Username == username {
+			m.removeLocked(k)
+		}
+	}
+	return nil
+}
+
+// ListSessions returns the caller's own live sessions in expiry order.
+func (m *MemorySessions) ListSessions(_ context.Context, username string) ([]SessionSummary, error) {
+	if username == "" {
+		return nil, ErrUnavailable
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	if m.Clock != nil {
+		now = m.Clock.Now()
+	}
+	var result []SessionSummary
+	for _, v := range m.values {
+		if v.Username != username || !v.ExpiresAt.After(now) {
+			continue
+		}
+		result = append(result, SessionSummary{Ref: v.Ref, Username: v.Username, ExpiresAt: v.ExpiresAt, HostIssued: v.HostIssued})
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ExpiresAt.Before(result[j].ExpiresAt) })
+	return result, nil
+}
+
+// DeleteSessionRef revokes exactly one session of any account. Callers must
+// authorize the target against the requester before invoking it.
+func (m *MemorySessions) DeleteSessionRef(_ context.Context, ref string) (bool, error) {
+	if !validRandom(ref) {
+		return false, ErrUnavailable
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, v := range m.values {
+		if v.Ref == ref {
+			m.removeLocked(k)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (m *MemorySessions) MarkPasswordVerified(_ context.Context, k SessionKey, t time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

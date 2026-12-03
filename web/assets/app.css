@@ -365,3 +365,13 @@ body.kill-active .global-banner { display:flex; }
   *,*::before,*::after { scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important; }
   .view { animation:none; }
 }
+
+/* Access-code QR: fixed square so a scan target cannot be squeezed by layout. */
+.qr-row { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.access-qr { width: 192px; height: 192px; image-rendering: pixelated; border-radius: 8px; background: #fff; padding: 8px; border: 1px solid var(--line, #d0d0d5); }
+.provider-config .check-group[hidden] { display: none; }
+
+/* One-click enrollment result: the approval code is the operator's next input,
+   so it is rendered as a value, not buried in a sentence. */
+.approval-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.approval-hint code { font-weight: 600; letter-spacing: .08em; }

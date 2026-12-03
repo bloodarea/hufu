@@ -28,6 +28,8 @@ type Route struct {
 var routes = []Route{
 	{"GET", "/api/v1/auth/csrf", Public},
 	{"POST", "/api/v1/auth/login", Public},
+	{"GET", "/api/v1/auth/bootstrap", Public},
+	{"POST", "/api/v1/auth/bootstrap", Public},
 	// Desktop-only passwordless bootstrap. The handler refuses unless the native
 	// host declared desktop mode AND password login is disabled, so the HTTPS
 	// --web listener can never obtain a session here.
@@ -35,9 +37,12 @@ var routes = []Route{
 	{"POST", "/api/v1/auth/passkey/begin", Public},
 	{"POST", "/api/v1/auth/passkey/finish", Public},
 	{"GET", "/api/v1/session", Authenticated},
+	{"GET", "/api/v1/sessions", Authenticated},
+	{"DELETE", "/api/v1/sessions/{id}", PasswordStepUp},
 	{"POST", "/api/v1/auth/logout", Authenticated},
 	{"POST", "/api/v1/auth/step-up", Authenticated},
 	{"GET", "/api/v1/overview", Authenticated},
+	{"GET", "/api/v1/access-code/qr", Authenticated},
 	{"GET", "/api/v1/devices", Authenticated},
 	{"POST", "/api/v1/devices/{id}/approve", Authenticated},
 	{"POST", "/api/v1/devices/{id}/revoke", PasswordStepUp},
@@ -47,6 +52,7 @@ var routes = []Route{
 	{"POST", "/api/v1/credentials/{id}/retry-revoke", PasswordStepUp},
 	{"GET", "/api/v1/providers", Authenticated},
 	{"POST", "/api/v1/providers", PasswordStepUp},
+	{"PUT", "/api/v1/providers/{id}/config", PasswordStepUp},
 	{"PUT", "/api/v1/providers/{id}/credentials", PasswordStepUp},
 	{"POST", "/api/v1/providers/{id}/rotate", PasswordStepUp},
 	{"DELETE", "/api/v1/providers/{id}", PasswordStepUp},

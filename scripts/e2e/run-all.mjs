@@ -29,6 +29,13 @@ const SUITES = {
     script: 'scripts/e2e/desktop-loop-e2e.mjs',
     binaries: ['server', 'desktop', 'cli'],
   },
+  windows: {
+    // Product acceptance for the Windows operator experience: every step is a
+    // shipped button in the desktop window plus the bundled CLI.
+    label: 'Windows 操作者体验闭环（首启动→凭据→一键接入→审批→授权→拒绝可辨识）',
+    script: 'scripts/e2e/windows-desktop-loop.mjs',
+    binaries: ['desktop', 'cli'],
+  },
   cli: {
     label: 'CLI/Git/npm 真实链路与短票 opt-in Go E2E',
     goTests: true,

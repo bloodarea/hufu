@@ -1,75 +1,48 @@
 #!/bin/sh
-# build.sh produces the distributable binaries under bin/.
-#
-# Every earlier verification run compiled into a temporary directory that was
-# deleted afterwards, so there was nothing a user could actually run. This
-# script is the single supported way to produce artefacts, and it writes only
-# inside bin/ (which is git-ignored) so build output never pollutes the tree.
-#
-# Usage: sh scripts/build.sh [windows|linux|darwin] [arch]
-# Default target is the host platform.
+# Build the CLI and headless server with pure Go. Windows amd64 also builds WebView2.
+# Usage: sh scripts/build.sh [windows|linux|darwin] [amd64|arm64]
+# With no arguments, build for the Go toolchain's host OS and architecture.
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-cd "$ROOT"
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
 
-OS=${1:-}
-ARCH=${2:-}
-if [ -z "$OS" ]; then
-	case "$(uname -s)" in
-		MINGW* | MSYS* | CYGWIN*) OS=windows ;;
-		Darwin) OS=darwin ;;
-		*) OS=linux ;;
-	esac
+if [ "$#" -gt 2 ]; then
+    printf '%s\n' 'usage: build.sh [windows|linux|darwin] [amd64|arm64]' >&2
+    exit 2
 fi
-if [ -z "$ARCH" ]; then
-	case "$(uname -m)" in
-		aarch64 | arm64) ARCH=arm64 ;;
-		*) ARCH=amd64 ;;
-	esac
-fi
+os=${1:-$(go env GOHOSTOS)}
+arch=${2:-$(go env GOHOSTARCH)}
+case "$os/$arch" in
+    windows/amd64|windows/arm64|linux/amd64|linux/arm64|darwin/amd64|darwin/arm64) ;;
+    *) printf 'unsupported build target: %s/%s\n' "$os" "$arch" >&2; exit 2 ;;
+esac
 
-EXT=""
-[ "$OS" = "windows" ] && EXT=".exe"
+ext=
+if [ "$os" = windows ]; then ext=.exe; fi
+out="$root/bin/$os-$arch"
+mkdir -p "$root/bin"
+stage=$(mktemp -d "$root/bin/.build.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
 
-OUT="$ROOT/bin/$OS-$ARCH"
-mkdir -p "$OUT"
+# tags: nogui drops the native WebView2 host, and non-Windows builds also need
+# purego because the desktop CLI wiring still imports the Wails module, whose
+# build guard rejects CGO_ENABLED=0 on linux/darwin without that tag. Both are
+# build-time only; neither changes what the binaries do.
+tags=nogui
+if [ "$os" != windows ]; then tags=nogui,purego; fi
 
-VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo v0.1.0)
-COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
-# The service has no injectable version symbol, so stamp only the CLI.
-CLI_LDFLAGS="-s -w -X main.version=$VERSION"
-SVC_LDFLAGS="-s -w"
-
-say() { printf '%s\n' "$*"; }
-
-say "building hufu $VERSION ($COMMIT) for $OS/$ARCH -> bin/$OS-$ARCH"
-
-# The headless service is pure Go, so it builds anywhere with CGO disabled.
-say "  hufud$EXT           (headless Web console)"
-CGO_ENABLED=0 GOOS=$OS GOARCH=$ARCH go build -tags nogui -trimpath -ldflags "$SVC_LDFLAGS" -o "$OUT/hufud$EXT" ./cmd/hufud
-
-say "  hufu$EXT            (cross-platform CLI)"
-CGO_ENABLED=0 GOOS=$OS GOARCH=$ARCH go build -trimpath -ldflags "$CLI_LDFLAGS" -o "$OUT/hufu$EXT" ./cmd/hufu
-
-# The desktop shell needs Wails + WebView2, which only exist on Windows/amd64.
-if [ "$OS" = "windows" ] && [ "$ARCH" = "amd64" ]; then
-	say "  hufud-desktop$EXT   (Windows desktop console, Wails v3 + WebView2)"
-	GOOS=$OS GOARCH=$ARCH go build -trimpath -ldflags "$SVC_LDFLAGS" -o "$OUT/hufud-desktop$EXT" ./cmd/hufud
-else
-	say "  hufud-desktop       SKIPPED (Wails/WebView2 is Windows amd64 only)"
+printf 'Building hufu and hufud for %s/%s\n' "$os" "$arch"
+CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -buildvcs=false -tags "$tags" -trimpath -ldflags '-s -w' -o "$stage/hufud$ext" ./cmd/hufud
+CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -buildvcs=false -trimpath -ldflags '-s -w' -o "$stage/hufu$ext" ./cmd/hufu
+if [ "$os/$arch" = windows/amd64 ]; then
+    printf '%s\n' 'Building hufud-desktop for WebView2'
+    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -buildvcs=false -trimpath -ldflags '-s -w' -o "$stage/hufud-desktop$ext" ./cmd/hufud
 fi
 
-say ""
-say "artefacts in bin/$OS-$ARCH:"
-for f in "$OUT"/*"$EXT"; do
-	[ -f "$f" ] || continue
-	size=$(wc -c <"$f" | tr -d ' ')
-	sha=$(sha256sum "$f" | cut -d' ' -f1)
-	printf '  %-22s %10s bytes  sha256=%s\n' "$(basename "$f")" "$size" "${sha%"${sha#????????????????}"}…"
+mkdir -p "$out"
+for binary in "$stage"/*; do
+    mv -f -- "$binary" "$out/"
 done
-
-say ""
-say "desktop: launch bin/$OS-$ARCH/hufud-desktop$EXT — a fresh data directory provisions its own administrator."
-say "web:     launch hufud serve --web, then run 'hufud admin init' to create the administrator."
-say "next steps are in docs/build-and-run.md."
+printf 'Binaries are in %s\n' "$out"

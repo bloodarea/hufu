@@ -243,6 +243,18 @@ func (s *Service) BindRequest(ctx context.Context, sourceIP string, clientPublic
 		OS: payload.OS, Arch: payload.Arch, ClientIP: ip, Status: "pending",
 		CreatedAt: time.Unix(created, 0).UTC(), ExpiresAt: time.Unix(expires, 0).UTC(),
 	}
+	// One device, one live request. Re-running `hufu connect` from the same
+	// installation is a retry, not a second device, so the older pending row is
+	// retired in the same statement group. Without this the approval queue shows
+	// duplicates and an operator who pastes the newest code approves nothing,
+	// because the code belongs to a row the window no longer points at.
+	_, err = s.db.ExecContext(ctx, `UPDATE device_bind_requests
+		SET status='expired', consumed_at=?
+		WHERE fingerprint=? AND status='pending'`,
+		created, fingerprint)
+	if err != nil {
+		return Request{}, "", fmt.Errorf("bind: retire superseded enrollment request failed: %w", err)
+	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO device_bind_requests
 		(id,code_hash,challenge_nonce_hash,pubkey_ed25519,fingerprint,hostname,os,arch,client_ip,status,expires_at,created_at)
 		VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?)`,

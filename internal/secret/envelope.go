@@ -74,6 +74,19 @@ func (a AAD) String() string { return a.value }
 // KEKVersion returns the version bound by this AAD.
 func (a AAD) KEKVersion() uint32 { return a.version }
 
+// Table returns the table this AAD is bound to. Rotation uses it to route a
+// record back to the exact column set it came from.
+func (a AAD) Table() TableName { return a.table }
+
+// RecordID returns the row identifier bound by this AAD.
+func (a AAD) RecordID() RecordID { return a.recordID }
+
+// Principal returns the provider/device/admin identity bound by this AAD.
+func (a AAD) Principal() PrincipalID { return a.principal }
+
+// Purpose returns the field purpose bound by this AAD.
+func (a AAD) Purpose() Purpose { return a.purpose }
+
 // WithKEKVersion returns a new canonical AAD with the same row/purpose fields
 // and a replacement positive KEK version. It is used by the re-encryption step
 // of rotation so both GCM layers bind the currently stored kek_version.

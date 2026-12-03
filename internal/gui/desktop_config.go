@@ -47,10 +47,14 @@ type DesktopConfig struct {
 	CLIPath func() string
 }
 
-// EnrollResult is the code-free outcome the console displays.
+// EnrollResult is the outcome the console displays. ApprovalCode is the
+// one-time code the server issued for this request; it exists only in the CLI's
+// output because the database keeps just its HMAC, so the window must surface it
+// for the operator to approve the device without opening a terminal.
 type EnrollResult struct {
-	OK      bool
-	Message string
+	OK           bool
+	Message      string
+	ApprovalCode string
 }
 
 // AccessCodeShape validates an enrollment code before any host action. It mirrors

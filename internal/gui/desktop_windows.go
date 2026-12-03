@@ -133,7 +133,7 @@ func runDesktop(cfg DesktopConfig, profile string) error {
 				// the outcome is delivered with a page event once it settles.
 				go func() {
 					result := cfg.Enroll(code)
-					payload, err := json.Marshal(map[string]any{"ok": result.OK, "message": result.Message})
+					payload, err := json.Marshal(map[string]any{"ok": result.OK, "message": result.Message, "approvalCode": result.ApprovalCode})
 					if err != nil || shell.window == nil {
 						return
 					}

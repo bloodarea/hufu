@@ -44,7 +44,7 @@ func runDesktopOrWeb(ctx context.Context, service *runtime.Runtime) error {
 		result := gate.start(func() enrollmentResult {
 			return enrollViaCLI(ctx, cliPath, code, "")
 		})
-		return gui.EnrollResult{OK: result.OK, Message: describeEnrollment(result)}
+		return gui.EnrollResult{OK: result.OK, Message: describeEnrollment(result), ApprovalCode: result.ApprovalCode}
 	}
 	err := gui.RunDesktop(cfg)
 	if errors.Is(err, gui.ErrDesktopUnsupported) {

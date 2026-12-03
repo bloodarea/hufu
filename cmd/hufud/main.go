@@ -18,15 +18,47 @@ import (
 )
 
 func main() {
-	if err := newRootCommand().Execute(); err != nil {
+	root := newRootCommand()
+	root.SetArgs(serveArgs(os.Args[1:]))
+	if err := root.Execute(); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "hufud:", err)
-		os.Exit(1)
+		// Operator commands carry stable exit codes (usage, lock busy, target
+		// exists, pending bindings) so scripts can branch without parsing text.
+		os.Exit(ExitCode(err))
 	}
+}
+
+// serveArgs makes a bare invocation serve.
+//
+// On Windows the operator double-clicks the executable, so it starts with no
+// arguments at all; typing flags without a sub-command is the same intent. Only
+// an explicit help request keeps its own meaning, and every real sub-command is
+// passed through untouched. `serve` itself stays a first-class command, so both
+// `hufud` and `hufud serve` run the service.
+//
+// The sub-command list is deliberately explicit: guessing from a prefix would
+// route an operand such as a mistyped name into serve. A test walks the real
+// command tree and fails when a command is missing from this list.
+func serveArgs(args []string) []string {
+	if len(args) == 0 {
+		return []string{"serve"}
+	}
+	switch args[0] {
+	case "serve", "admin", "bootstrap", "db", "kek", "completion", "help", "--help", "-h":
+		return args
+	}
+	if strings.HasPrefix(args[0], "-") {
+		return append([]string{"serve"}, args...)
+	}
+	return args
 }
 
 func newRootCommand() *cobra.Command {
 	root := &cobra.Command{Use: "hufud", Short: "Hufu server", SilenceErrors: true, SilenceUsage: true}
-	root.AddCommand(newServeCommand(), newAdminCommand())
+	root.AddCommand(newServeCommand(), newAdminCommand(), newBootstrapCommand())
+	// Operator surface: database maintenance and KEK rotation. Registered as a
+	// separate call so a concurrent edit to the line above stays independent.
+	root.AddCommand(newDBCommand(), newKEKCommand())
 	return root
 }
 
@@ -66,7 +98,7 @@ func newServeCommand() *cobra.Command {
 	command.Flags().StringVar(&dataDir, "data-dir", "", "service data directory")
 	command.Flags().StringVar(&databasePath, "database", "", "SQLite database path")
 	command.Flags().StringVar(&adminAddr, "admin-listen", "", "Admin HTTPS listen address (default 127.0.0.1:8443)")
-	command.Flags().StringVar(&tunnelAddr, "tunnel-listen", "", "business mTLS tunnel listen address (default :443)")
+	command.Flags().StringVar(&tunnelAddr, "tunnel-listen", "", "business mTLS tunnel listen address (default :9443)")
 	return command
 }
 

@@ -93,7 +93,7 @@ func (r *Runtime) providerProxyConfig(ctx context.Context, id string) (proxy.Con
 		if token == "" {
 			token = wire.PAT
 		}
-		if wire.Username != "" {
+		if user == "" {
 			user = wire.Username
 		}
 	}

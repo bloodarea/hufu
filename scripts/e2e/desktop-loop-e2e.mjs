@@ -149,9 +149,16 @@ async function main() {
   const serverExe = shared(exeName('hufud'));
   const clientExe = shared(exeName('hufu'));
   const desktopExe = shared(exeName('hufud-desktop'));
-  if (!serverExe && !rec.check(run('go', ['build', '-tags', 'nogui', '-o', exeName('hufud'), './cmd/hufud']).code === 0, 'built hufud (nogui)')) return;
-  if (!clientExe && !rec.check(run('go', ['build', '-o', exeName('hufu'), './cmd/hufu']).code === 0, 'built hufu CLI')) return;
-  if (!desktopExe && !rec.check(run('go', ['build', '-o', exeName('hufud-desktop'), './cmd/hufud']).code === 0, 'built Windows desktop shell')) return;
+  // Build into the exact path the run will execute. `-o` with a bare file name
+  // writes into the process CWD (here: the repository root), while the run
+  // resolves binaries under tempRoot - so the standalone path used to build one
+  // file and then execute a different, nonexistent one.
+  const builtServer = path.join(tempRoot, exeName('hufud'));
+  const builtClient = path.join(tempRoot, exeName('hufu'));
+  const builtDesktop = path.join(tempRoot, exeName('hufud-desktop'));
+  if (!serverExe && !rec.check(run('go', ['build', '-tags', 'nogui', '-o', builtServer, './cmd/hufud']).code === 0, 'built hufud (nogui)')) return;
+  if (!clientExe && !rec.check(run('go', ['build', '-o', builtClient, './cmd/hufu']).code === 0, 'built hufu CLI')) return;
+  if (!desktopExe && !rec.check(run('go', ['build', '-o', builtDesktop, './cmd/hufud']).code === 0, 'built Windows desktop shell')) return;
 
   const resolvedServer = serverExe || path.join(tempRoot, exeName('hufud'));
   const resolvedClient = clientExe || path.join(tempRoot, exeName('hufu'));
@@ -210,14 +217,34 @@ async function main() {
   rec.check(page.url().startsWith('https://'), 'desktop console is served over Admin HTTPS');
   rec.check(await page.locator('#loginUsername').count() > 0, 'desktop shell renders the operator login form');
 
-  // Sign in exactly as an operator would, using the seed printed by init.
-  await page.fill('#loginUsername', ADMIN_USER);
-  await page.fill('#loginPassword', ADMIN_PASSWORD);
-  await page.fill('#loginTotp', totpCode(seed));
-  await page.click('button:has-text("安全登录")');
-  await waitFor(async () => !(await page.locator('#loginUsername').isVisible().catch(() => false)),
-    {label: 'desktop login to complete'});
-  rec.pass('password + TOTP login accepted by the desktop shell');
+  // The desktop shell has two legitimate entry paths since the passwordless
+  // bootstrap landed, and the harness must accept whichever one the product
+  // actually takes instead of hard-coding the password ceremony:
+  //
+  //   - a fresh install keeps password login OFF, so `hufud admin init` writes
+  //     no admin_password_login row and the shell opens the console directly;
+  //   - once the operator turns "需要密码登录" on, the login form appears and the
+  //     password + TOTP ceremony is required.
+  //
+  // Forcing the ceremony against a passwordless deployment fails on an
+  // element that exists but is hidden, which looks like a product bug and
+  // is not one.
+  let passwordless = false;
+  if (!(await page.locator('#loginUsername').isVisible().catch(() => false))) {
+    const status = await page.evaluate(async () => (await fetch('/api/v1/session', {credentials: 'include'})).status);
+    if (!rec.check(status === 200, `desktop opened passwordlessly and its session is authenticated (HTTP ${status})`)) return;
+    passwordless = true;
+    rec.pass('desktop console opened without the password ceremony (password login stays off)');
+  } else {
+    // Sign in exactly as an operator would, using the seed printed by init.
+    await page.fill('#loginUsername', ADMIN_USER);
+    await page.fill('#loginPassword', ADMIN_PASSWORD);
+    await page.fill('#loginTotp', totpCode(seed));
+    await page.click('button:has-text("安全登录")');
+    await waitFor(async () => !(await page.locator('#loginUsername').isVisible().catch(() => false)),
+      {label: 'desktop login to complete'});
+    rec.pass('password + TOTP login accepted by the desktop shell');
+  }
 
   const shell = await page.locator('body').innerText();
   rec.check(/已连接/.test(shell), 'desktop shell shows a connected gateway status');
@@ -302,9 +329,12 @@ async function main() {
       'exec', '--provider', providerId, '--scope', SCOPE, '--',
       'npm', 'view', PACKAGE, 'version', '--fetch-retries=0', '--fetch-timeout=45000', '--cache', npmCache],
       {env, timeout: 300000});
-    // npm mixes notices into stdout, so accept the first strict version token
-    // rather than assuming the last line is the answer.
-    const resolved = (npm.out.match(/\d+\.\d+\.\d+/) || [])[0] || '';
+    // npm mixes notices into stdout, so extract the version token rather than
+    // assuming the last line is the answer. The token must be a bare semver: a
+    // loose `\d+\.\d+\.\d+` also matches an address inside an error message
+    // ("502 Bad Gateway - GET http://127.0.0.1:..."), which would turn a genuine
+    // upstream failure into a passing assertion.
+    const resolved = (npm.out.match(/^[vV]?(\d+\.\d+\.\d+)$/m) || npm.out.match(/\b(\d+\.\d+\.\d+)\b\s*$/m) || [])[1] || '';
     proxied = rec.check(npm.code === 0 && resolved !== '',
       `real npm resolved the managed package through the proxy (version ${resolved || '<none>'})`);
     if (!proxied) rec.note(redact(npm.out, secrets).split('\n').slice(-5).join(' | '));
@@ -318,12 +348,21 @@ async function main() {
   const auditResponse = await call({path: '/api/v1/audit?limit=50', method: 'GET'});
   if (auditResponse.status === 401) {
     rec.note('console session expired during the npm run; re-authenticating');
-    await page.fill('#loginUsername', ADMIN_USER);
-    await page.fill('#loginPassword', ADMIN_PASSWORD);
-    await page.fill('#loginTotp', totpCode(seed));
-    await page.click('button:has-text("安全登录")');
-    await waitFor(async () => !(await page.locator('#loginUsername').isVisible().catch(() => false)),
-      {label: 're-login to complete'});
+    if (passwordless) {
+      // No password exists on this deployment, so the ceremony cannot be used.
+      // Reloading the window re-runs the console bootstrap, which is the same
+      // product path an operator would take by reopening the desktop app.
+      await page.reload();
+      await waitFor(async () => !(await page.locator('#loginUsername').isVisible().catch(() => false)),
+        {label: 'passwordless re-bootstrap to complete'});
+    } else {
+      await page.fill('#loginUsername', ADMIN_USER);
+      await page.fill('#loginPassword', ADMIN_PASSWORD);
+      await page.fill('#loginTotp', totpCode(seed));
+      await page.click('button:has-text("安全登录")');
+      await waitFor(async () => !(await page.locator('#loginUsername').isVisible().catch(() => false)),
+        {label: 're-login to complete'});
+    }
   }
   const audit = JSON.parse((await call({path: '/api/v1/audit?limit=50', method: 'GET'})).body);
   const rows = (Array.isArray(audit) ? audit : (audit.events || []));
@@ -365,6 +404,86 @@ async function main() {
   rec.check(!!readPolicy, 'the original read-only grant still exists');
   rec.check(!!readPolicy && !JSON.stringify(readPolicy.actions).includes('npm:publish'),
     'the read-only grant never acquired publish');
+
+  // -- Phase 9: credential rotation routes (previously 501) -----------------
+  // Both routes shipped after the first acceptance run, so the harness must
+  // exercise them against the real deployment rather than trust the unit tests.
+  // Uploading a new password must change what the login path accepts, must
+  // revoke the session issued against the retired one, and must not echo the
+  // secret back.
+  const rotatedPassword = 'rotated-' + require('node:crypto').randomBytes(16).toString('base64url');
+  secrets.push(rotatedPassword);
+
+  // Re-prove the current password first: the route is password-step-up.
+  const beforeStepUp = await call({path: '/api/v1/auth/step-up', method: 'POST', body: {password: ADMIN_PASSWORD}});
+  rec.check(beforeStepUp.status === 204, `step-up with the current password accepted (HTTP ${beforeStepUp.status})`);
+
+  const rotation = await call({path: '/api/v1/settings/auth', method: 'PUT', body: {password: rotatedPassword}});
+  rec.check(rotation.status === 204, `administrator password rotated (HTTP ${rotation.status})`);
+  rec.check(!String(rotation.body || '').includes(rotatedPassword), 'password rotation never echoes the new secret');
+
+  // The session minted before the rotation must be dead; a still-working
+  // session would mean the operator kept access with a credential that no
+  // longer authenticates.
+  const afterRotation = await call({path: '/api/v1/session', method: 'GET'});
+  rec.check(afterRotation.status === 401, `session issued before the rotation is revoked (HTTP ${afterRotation.status})`);
+
+  // Reopen the window, which is exactly what an operator does after being
+  // signed out. The product has two legitimate shapes here and the harness must
+  // accept whichever one this deployment takes instead of assuming the
+  // passwordless one:
+  //   - password login still off: the shell re-issues its host session and the
+  //     console returns logged in;
+  //   - password login on (the `admin init` default): the login form appears and
+  //     the rotated password plus the original TOTP seed must sign in.
+  await page.reload();
+  let reopened = false;
+  try {
+    await waitFor(async () => (await page.evaluate(async () => (await fetch('/api/v1/session', {credentials: 'include'})).status)) === 200,
+      {label: 'console re-bootstrap', timeout: 8000});
+    rec.pass('console re-bootstrapped after the rotation');
+    reopened = true;
+  } catch { /* password login is on; complete the ceremony below */ }
+  if (!reopened) {
+    if (!(await page.locator('#loginUsername').isVisible().catch(() => false))) {
+      await waitFor(async () => await page.locator('#loginUsername').isVisible().catch(() => false),
+        {label: 'login ceremony after the rotation'});
+    }
+    await page.fill('#loginUsername', ADMIN_USER);
+    await page.fill('#loginPassword', rotatedPassword);
+    await page.fill('#loginTotp', totpCode(seed));
+    await page.click('button:has-text("安全登录")');
+    await waitFor(async () => !(await page.locator('#loginUsername').isVisible().catch(() => false)),
+      {label: 'login with the rotated password'});
+    rec.pass('console re-opened with the rotated password after the rotation');
+  }
+
+  // Turning password login on must produce a real ceremony on the NEXT start,
+  // not on the running session: the product promises "当前会话不受影响", so
+  // asserting an immediate sign-out would encode the wrong contract. Clearing
+  // the session cookies is how the harness represents the next start without
+  // restarting the WebView2 host.
+  const stepUp = await call({path: '/api/v1/auth/step-up', method: 'POST', body: {password: rotatedPassword}});
+  rec.check(stepUp.status === 204, `step-up with the rotated password accepted (HTTP ${stepUp.status})`);
+  const enable = await call({path: '/api/v1/auth/password-login', method: 'PUT', body: {enabled: true}});
+  rec.check(enable.status === 204, `password login enabled (HTTP ${enable.status})`);
+
+  await context.clearCookies();
+  await page.reload();
+  await waitFor(async () => await page.locator('#loginUsername').isVisible().catch(() => false), {label: 'login ceremony after enabling password login'});
+  rec.pass('enabling password login makes the next desktop start demand the ceremony');
+
+  // The rotated password plus the seed from `admin init` must sign in.
+  await page.fill('#loginUsername', ADMIN_USER);
+  await page.fill('#loginPassword', rotatedPassword);
+  await page.fill('#loginTotp', totpCode(seed));
+  await page.click('button:has-text("安全登录")');
+  await waitFor(async () => !(await page.locator('#loginUsername').isVisible().catch(() => false)), {label: 'login with the rotated password'});
+  rec.pass('rotated password + TOTP signs in through the real ceremony');
+
+  const retiredStepUp = await call({path: '/api/v1/auth/step-up', method: 'POST', body: {password: ADMIN_PASSWORD}});
+  rec.check(retiredStepUp.status !== 204, `the retired password no longer earns step-up (HTTP ${retiredStepUp.status})`);
+  await page.screenshot({path: path.join(evidenceDir, '05-rotated-credentials.png')});
 }
 
 main()
