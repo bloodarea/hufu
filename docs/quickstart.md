@@ -7,12 +7,13 @@ Hufu 将上游长效凭据保留在服务端，为独立设备提供经审批、
 准备 Go 1.27.3；使用 Git/npm 业务时，还需安装相应工具。Windows 桌面模式需要 WebView2 Runtime。
 
 ```powershell
-go build -tags nogui -o hufud.exe ./cmd/hufud
-go build -o hufu.exe ./cmd/hufu
-.\hufu.exe --version
+# 一条命令构建全部产物，输出到 bin/<os>-<arch>/（该目录不纳入版本库）
+sh scripts/build.sh
+
+.\bin\windows-amd64\hufu.exe --version
 ```
 
-客户端版本输出 `v0.1.0`。需要 Windows 原生桌面壳时，另行执行 `go build -o hufud-desktop.exe ./cmd/hufud`，以不带 `--web` 的 `serve` 启动；无头版本使用下文命令。
+客户端版本输出构建时的提交标识（未打标签时为 `v0.1.0`）。`scripts/build.sh` 同时产出 Windows 原生桌面壳 `hufud-desktop`，以不带 `--web` 的 `serve` 启动；无头版本使用下文命令。
 
 ## 2. 生成并保护 KEK
 
@@ -43,7 +44,7 @@ $env:HUFU_KEK_FILE = $kekPath
 ## 3. 启动服务端
 
 ```powershell
-.\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
+.\bin\windows-amd64\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
 ```
 
 此例把业务隧道限制在本机以便首次试用。默认 Admin 地址为 `127.0.0.1:8443`，默认业务隧道监听地址为 `:443`；远程设备使用服务端可达的隧道地址，并由运营者配置网络访问。Admin 保持回环监听。
@@ -79,8 +80,8 @@ TOTP seed (登记到认证器后立即清除终端记录): FT7D45ATUHE2XFNBFZYYO
 
 ```powershell
 $clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
-.\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
-.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
 ```
 
 客户端通过 OS keyring 保存 Ed25519 身份；安全存储不可用时会明确失败，不会静默写明文私钥。`bind` 返回 8 位短码及 pending 状态，默认 300 秒内有效。记录短码，通过可信渠道交给服务端管理员。
@@ -92,9 +93,9 @@ $clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
 ```powershell
 $env:HUFU_DATA_DIR = Join-Path $env:LOCALAPPDATA 'HufuServer'
 $env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
-.\hufud.exe admin device list
-.\hufud.exe admin device approve <8-digit-code>
-# 拒绝请求时使用：.\hufud.exe admin device reject <8-digit-code>
+.\bin\windows-amd64\hufud.exe admin device list
+.\bin\windows-amd64\hufud.exe admin device approve <8-digit-code>
+# 拒绝请求时使用：.\bin\windows-amd64\hufud.exe admin device reject <8-digit-code>
 ```
 
 尖括号代表需替换的值，不要原样执行。短码过期后由客户端重新 `bind`。审批只把设备变为 active，**不会创建任何资源策略**。
@@ -104,7 +105,7 @@ $env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
 客户端可检查连接：
 
 ```powershell
-.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
 ```
 
 请检查 JSON 中的 `connection`，不要仅依赖退出码。连接成功也不代表拥有仓库或包权限。随后按 [CLI 说明](cli.md) 运行受控 npm/Git 工作流；更多安全要求见 [安全说明](security.md)。

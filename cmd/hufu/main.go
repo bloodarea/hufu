@@ -18,6 +18,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// version is the reported CLI version. It stays a build-injected value so a
+// release build can stamp the real tag (scripts/build.sh sets it via -ldflags)
+// while a plain `go build` keeps the contract version.
+var version = "v0.1.0"
+
 type statusReport struct {
 	Server      string                   `json:"server,omitempty"`
 	Trusted     bool                     `json:"trusted"`
@@ -44,7 +49,7 @@ func newRootCommand() *cobra.Command { return newRootWithDependencies(defaultDep
 
 func newRootWithDependencies(deps clientDependencies) *cobra.Command {
 	cfg := &clientConfig{deps: deps}
-	root := &cobra.Command{Use: "hufu", Short: "Hufu client", Version: "v0.1.0", SilenceErrors: true, SilenceUsage: true}
+	root := &cobra.Command{Use: "hufu", Short: "Hufu client", Version: version, SilenceErrors: true, SilenceUsage: true}
 	root.SetVersionTemplate("{{.Version}}\n")
 	root.PersistentFlags().StringVar(&cfg.dataDir, "data-dir", "", "client configuration directory")
 	root.PersistentFlags().StringVar(&cfg.server, "server", os.Getenv("HUFU_SERVER"), "server host:port (or HUFU_SERVER)")

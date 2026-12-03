@@ -24,9 +24,13 @@ Hufu 是面向个人开发者和小型团队的自托管凭据网关。上游长
 ### 构建并生成受保护的 KEK
 
 ```powershell
-go build -tags nogui -o hufud.exe ./cmd/hufud
-go build -o hufu.exe ./cmd/hufu
-.\hufu.exe --version
+# 一条命令构建全部产物，输出到 bin/<os>-<arch>/（该目录不纳入版本库）
+sh scripts/build.sh
+
+.\bin\windows-amd64\hufu.exe --version
+```
+
+构建产物与服务端、CLI、桌面版各自的启动方式见 [构建与使用](docs/build-and-run.md)。
 
 $serverDir = Join-Path $env:LOCALAPPDATA 'HufuServer'
 New-Item -ItemType Directory -Force $serverDir | Out-Null
@@ -52,7 +56,7 @@ KEK 文件是 **32 字节原始随机数据**，不是十六进制或 Base64 文
 ### 启动服务端
 
 ```powershell
-.\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
+.\bin\windows-amd64\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
 ```
 
 示例把两个端点都限制在本机。实际默认值为 Admin `127.0.0.1:8443`、业务隧道 `:443`。首次启动会初始化数据库与持久化证书。需要原生 Windows 桌面壳时，构建 `go build -o hufud-desktop.exe ./cmd/hufud`，使用同样的环境及监听参数运行 `hufud-desktop.exe serve`。
@@ -65,8 +69,8 @@ KEK 文件是 **32 字节原始随机数据**，不是十六进制或 Base64 文
 
 ```powershell
 $clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
-.\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
-.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
 ```
 
 服务端第二个终端设置同样的数据目录与 KEK 环境，使用客户端返回的短码在 300 秒内审批：
@@ -74,20 +78,21 @@ $clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
 ```powershell
 $env:HUFU_DATA_DIR = Join-Path $env:LOCALAPPDATA 'HufuServer'
 $env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
-.\hufud.exe admin device list
-.\hufud.exe admin device approve <8-digit-code>
+.\bin\windows-amd64\hufud.exe admin device list
+.\bin\windows-amd64\hufud.exe admin device approve <8-digit-code>
 ```
 
 尖括号中的内容须替换，不能原样执行。审批使设备 active，但新增 **0 条资源策略**。控制台首次使用前，需要运营者按[快速上手](docs/quickstart.md)预置 Argon2id 密码哈希及 KEK 加密的 TOTP 三件套。随后核对 Admin 证书，打开 `https://127.0.0.1:8443`，以密码与 TOTP 登录，创建受支持的 Provider，为设备显式授权资源及操作。
 
 ```powershell
-.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
 ```
 
 应读取 `connection` 字段；仅退出 0 不代表连接或资源权限可用。受管 npm/Git 运行示例见 [CLI 说明](docs/cli.md)。
 
 ## 文档
 
+- [构建与使用](docs/build-and-run.md)
 - [快速上手与 Admin 账号预置](docs/quickstart.md)
 - [CLI 说明](docs/cli.md)及[机器校验的命令合约](agent-skill/cli-contract.tsv)
 - [管理控制台](docs/admin-console.md)

@@ -24,9 +24,10 @@ The commands below use Windows PowerShell from the repository root. Install Go 1
 ### Build and initialize a protected KEK
 
 ```powershell
-go build -tags nogui -o hufud.exe ./cmd/hufud
-go build -o hufu.exe ./cmd/hufu
-.\hufu.exe --version
+# One command builds every artefact into bin/<os>-<arch>/ (not tracked by git)
+sh scripts/build.sh
+
+.\bin\windows-amd64\hufu.exe --version
 
 $serverDir = Join-Path $env:LOCALAPPDATA 'HufuServer'
 New-Item -ItemType Directory -Force $serverDir | Out-Null
@@ -52,10 +53,10 @@ The KEK file is **32 raw random bytes**, not hex or Base64. Do not overwrite an 
 ### Start the service
 
 ```powershell
-.\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
+.\bin\windows-amd64\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
 ```
 
-This local trial keeps both endpoints on loopback. The service defaults are Admin `127.0.0.1:8443` and tunnel `:443`. Startup initializes the database and persistent certificates. For the native Windows shell, build `go build -o hufud-desktop.exe ./cmd/hufud` and run `hufud-desktop.exe serve` with the same environment and listen flags.
+This local trial keeps both endpoints on loopback. The service defaults are Admin `127.0.0.1:8443` and tunnel `:443`. Startup initializes the database and persistent certificates. For the native Windows shell, `scripts/build.sh` also produces `hufud-desktop.exe`; run it with the same environment and listen flags.
 
 **Admin SPKI and tunnel SPKI are two different fingerprints.** The startup `admin_spki` (also shown as legacy `SPKI`) identifies the Admin HTTPS certificate. Only `tunnel_spki` belongs in `hufu trust add`. Verify the complete fingerprint out of band.
 
@@ -65,8 +66,8 @@ In a client terminal, use a separate identity directory. Replace the fingerprint
 
 ```powershell
 $clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
-.\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
-.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
 ```
 
 In a second server terminal, set the same server data/KEK environment as above and approve the returned code within 300 seconds:
@@ -74,14 +75,14 @@ In a second server terminal, set the same server data/KEK environment as above a
 ```powershell
 $env:HUFU_DATA_DIR = Join-Path $env:LOCALAPPDATA 'HufuServer'
 $env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
-.\hufud.exe admin device list
-.\hufud.exe admin device approve <8-digit-code>
+.\bin\windows-amd64\hufud.exe admin device list
+.\bin\windows-amd64\hufud.exe admin device approve <8-digit-code>
 ```
 
 Angle brackets denote values to replace. Approval activates the device and creates **zero resource policies**. Before using the console, an operator must pre-provision both the Argon2id password hash and KEK-encrypted TOTP fields as described in [Quick start](docs/quickstart.md). Then verify the Admin certificate, open `https://127.0.0.1:8443`, log in with password plus TOTP, and configure a supported Provider and explicit device/resource/action policies.
 
 ```powershell
-.\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
 ```
 
 Read the `connection` field; exit 0 alone does not prove connectivity or resource permission. Use the examples in the [CLI reference](docs/cli.md) for managed npm/Git commands.
