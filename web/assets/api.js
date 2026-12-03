@@ -1,16 +1,21 @@
 // C9 v1.1 transport: same-origin only; secrets are write-only and never cached.
 const sensitiveKey = /^(token|access_token|refresh_token|secret|password|pat|private_key|authorization|handle_ciphertext|credential|credentials_plaintext)$/i;
+// The admin console may read back the service-generated administrator password
+// and its TOTP seed, but only from this one endpoint and only after the server
+// authorized the reveal. Every other response keeps the blanket rule above.
+const revealPath = /^\/auth\/password\/reveal$/;
+const revealKeys = /^(password|totp_seed)$/;
 export class APIError extends Error {
   constructor(status) {
     super(status === 404 || status === 501 ? '该能力尚未启用' : status === 401 ? '会话已过期，请重新登录' : status === 403 ? '请求被拒绝，请重新验证身份或检查权限' : '请求失败，请稍后重试');
     this.status = status;
   }
 }
-export function assertSafeResponse(value) {
+export function assertSafeResponse(value, allowed = null) {
   if (!value || typeof value !== 'object') return value;
   for (const [key, item] of Object.entries(value)) {
-    if (sensitiveKey.test(key)) throw new Error('服务端响应违反凭据保护契约，已拒绝显示');
-    assertSafeResponse(item);
+    if (sensitiveKey.test(key) && !(allowed && allowed.test(key))) throw new Error('服务端响应违反凭据保护契约，已拒绝显示');
+    assertSafeResponse(item, allowed);
   }
   return value;
 }
@@ -42,7 +47,9 @@ export function createAPI(fetcher = (...args) => fetch(...args), cookies = () =>
       if (response.status === 204) return null;
       if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('管理接口响应格式无效');
       // Validate before data can enter state, DOM, exports or console output.
-      return assertSafeResponse(await response.json());
+      // The credential reveal is the single endpoint allowed to return the
+      // administrator's own password and TOTP seed; nothing else may.
+      return assertSafeResponse(await response.json(), revealPath.test(path) ? revealKeys : null);
     },
   };
 }

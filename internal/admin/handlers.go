@@ -18,6 +18,17 @@ type Security struct {
 	Sessions SessionStore
 	Passkeys *Passkeys
 	Clock    Clock
+	// DesktopPasswordless grants the desktop window an administrator session when
+	// password login is off. It is set only by the native desktop host; the HTTPS
+	// --web listener never sets it, so a remote visitor cannot inherit it.
+	DesktopPasswordless bool
+	// PasswordLogin is the authority for the opt-in switch and the sealed copy.
+	// Nil means the deployment has no password-login support and every request
+	// touching it fails closed.
+	PasswordLogin PasswordLoginManager
+	// DesktopAdmin resolves the provisioned administrator name for the desktop
+	// bootstrap. It is required only when DesktopPasswordless is set.
+	DesktopAdmin func() (string, bool)
 }
 
 func (s Security) nowClock() Clock {
@@ -83,8 +94,11 @@ func (s Security) Handler(business map[string]http.Handler) (http.Handler, error
 		writeJSON(w, 200, session)
 	})
 	h["GET /api/v1/settings"] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, SettingsView{Passkey: s.Passkeys.Status()})
+		writeJSON(w, 200, SettingsView{Passkey: s.Passkeys.Status(), PasswordLogin: s.passwordLoginStatus(r)})
 	})
+	h["POST /api/v1/auth/desktop-session"] = http.HandlerFunc(s.desktopSession)
+	h["PUT /api/v1/auth/password-login"] = http.HandlerFunc(s.setPasswordLogin)
+	h["POST /api/v1/auth/password/reveal"] = http.HandlerFunc(s.revealPassword)
 	h["POST /api/v1/auth/passkey/begin"] = http.HandlerFunc(s.passkeyBegin)
 	h["POST /api/v1/auth/passkey/finish"] = http.HandlerFunc(s.passkeyFinish)
 	return NewRouter(s.Origin, s.Sessions, s.nowClock(), h)

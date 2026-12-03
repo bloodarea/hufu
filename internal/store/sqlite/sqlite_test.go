@@ -78,8 +78,11 @@ func TestMigrateIdempotent(t *testing.T) {
 		if err := store.Migrate(t.Context(), db); err != nil {
 			t.Fatalf("migration replay %d: %v", i+1, err)
 		}
-		if got := scalarInt(t, db, countTables); got != 8 || got != before {
-			t.Fatalf("migration replay %d: tables=%d before=%d, want 8", i+1, got, before)
+		// Additive migrations legitimately add tables, so the invariant is that a
+		// replay changes nothing — the frozen baseline tables are asserted by name
+		// immediately below.
+		if got := scalarInt(t, db, countTables); got != before {
+			t.Fatalf("migration replay %d: tables=%d before=%d, want unchanged", i+1, got, before)
 		}
 	}
 	for _, table := range []string{"meta_config", "admin_auth", "providers", "devices", "device_bind_requests", "policies", "active_credentials", "audit_logs"} {

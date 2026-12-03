@@ -12,6 +12,10 @@ import (
 	"github.com/bloodarea/hufu/internal/runtime"
 )
 
+// desktopHostAvailable reports that this build links the native desktop host.
+// Only that host may create the first administrator and open without a password.
+func desktopHostAvailable() bool { return true }
+
 func runDesktopOrWeb(ctx context.Context, service *runtime.Runtime) error {
 	cfg := service.DesktopConfig()
 	cfg.Context = ctx

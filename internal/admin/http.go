@@ -28,6 +28,10 @@ type Route struct {
 var routes = []Route{
 	{"GET", "/api/v1/auth/csrf", Public},
 	{"POST", "/api/v1/auth/login", Public},
+	// Desktop-only passwordless bootstrap. The handler refuses unless the native
+	// host declared desktop mode AND password login is disabled, so the HTTPS
+	// --web listener can never obtain a session here.
+	{"POST", "/api/v1/auth/desktop-session", Public},
 	{"POST", "/api/v1/auth/passkey/begin", Public},
 	{"POST", "/api/v1/auth/passkey/finish", Public},
 	{"GET", "/api/v1/session", Authenticated},
@@ -54,6 +58,13 @@ var routes = []Route{
 	{"GET", "/api/v1/events", Authenticated},
 	{"GET", "/api/v1/settings", Authenticated},
 	{"PUT", "/api/v1/settings/auth", PasswordStepUp},
+	// Desktop password login is an opt-in switch. Turning it on or off re-enables
+	// or revokes the operator's ability to reach the console, so it requires the
+	// same recent re-authentication as every other credential-changing route.
+	{"PUT", "/api/v1/auth/password-login", PasswordStepUp},
+	// Reading the generated password is gated in the handler by a one-shot
+	// credential unlock; the route itself is authenticated only.
+	{"POST", "/api/v1/auth/password/reveal", Authenticated},
 	{"GET", "/api/v1/kill-switch", Authenticated},
 	{"PUT", "/api/v1/kill-switch", PasswordStepUp},
 }
@@ -194,6 +205,17 @@ func routePathMatches(pattern, raw string) bool {
 
 type SettingsView struct {
 	Passkey PasskeyStatus `json:"passkey"`
+	// PasswordLogin exposes only the switch state and whether a recoverable copy
+	// exists. The password itself never travels in this projection.
+	PasswordLogin PasswordLoginStatus `json:"password_login"`
+}
+
+// PasswordLoginStatus is a deliberately opaque projection: it carries booleans,
+// never the sealed password, its nonce or its KEK version.
+type PasswordLoginStatus struct {
+	Enabled       bool `json:"enabled"`
+	Revealable    bool `json:"revealable"`
+	DesktopHosted bool `json:"desktop_hosted"`
 }
 
 // ProviderView is the only upstream configuration projection intended for GET responses.

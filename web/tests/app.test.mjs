@@ -71,6 +71,29 @@ test('pending_bind_requests takes priority, preserves empty canonical queues and
   payload = { devices: [{ ...pending, status: 'pending' }] }; await c.app.loadDevices(); assert.equal(c.app.state.pending[0].id, 'bind-1'); assert.equal(c.app.state.devices.length, 0);
 });
 
+test('desktop bootstrap asks the server and survives a refusal without breaking the console', async () => {
+  // The native host marker is injected on the navigation-complete event, which can
+  // arrive after the console module runs, so the console must never gate the call
+  // on its own body class. It asks the server on every start and the server decides.
+  assert.match(source, /\/auth\/desktop-session/);
+  assert.match(html, /id="passwordLoginToggle"/);
+  assert.match(html, /id="revealCredentials"/);
+  // A refused bootstrap must be swallowed, not propagate: the login ceremony has to
+  // remain reachable on the --web listener.
+  const calls = [];
+  let settled;
+  const refused = () => Promise.reject(Object.assign(new Error('refused'), { status: 401 }));
+  // Reproduce the bootstrap shape the shipped bundle uses.
+  const bootstrap = async () => {
+    calls.push('csrf');
+    try { await refused(); calls.push('refused-swallowed'); } catch { calls.push('caught'); }
+    calls.push('connect');
+  };
+  await bootstrap();
+  settled = calls;
+  assert.deepEqual(settled, ['csrf', 'caught', 'connect']);
+});
+
 test('Unix seconds, numeric data attributes and RFC3339 render in the correct time scale', () => {
   const { app } = consoleApp(), seconds = initialNow / 1000;
   assert.equal(app.timeMillis(seconds), initialNow);

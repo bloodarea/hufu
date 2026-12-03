@@ -72,6 +72,9 @@ type Runtime struct {
 	adminRequests  sync.WaitGroup
 	tunnelWG       sync.WaitGroup
 	workerWG       sync.WaitGroup
+	// desktopMode mirrors cfg.DesktopMode for the security wiring, so the
+	// passwordless gate is decided in exactly one place.
+	desktopMode    bool
 	tunnelMu       sync.Mutex
 	tunnelConns    map[net.Conn]struct{}
 	tunnelSessions map[*tunnel.Session]struct{}
@@ -142,6 +145,15 @@ func open(ctx context.Context, cfg Config, requireIdentity bool) (*Runtime, erro
 		killSwitchCtx: killSwitchCtx, killSwitchCancel: killSwitchCancel,
 		tunnelConns: make(map[net.Conn]struct{}), tunnelSessions: make(map[*tunnel.Session]struct{}),
 		errorCh: make(chan error, 2),
+	}
+	r.desktopMode = cfg.DesktopMode
+	if cfg.DesktopMode {
+		// The desktop host must be usable on first launch without running
+		// `hufud admin init`. Provisioning is idempotent and refuses to touch an
+		// existing account, so a configured deployment keeps its real password.
+		if _, _, err := r.ensureDesktopAdmin(ctx, time.Now()); err != nil {
+			return nil, fmt.Errorf("runtime: provision the desktop administrator: %w", err)
+		}
 	}
 	credentialService, err := credentials.NewService(db, runtimeAuthorizationAudit{r}, runtimeCredentialRevoker{r})
 	if err != nil {
@@ -356,7 +368,15 @@ func (r *Runtime) adminHandler(origin string) (http.Handler, error) {
 		TOTP:      admin.EncryptedTOTPVerifier{Decryptor: sqlTOTPDecryptor{keys: r.keys}},
 	}
 	passkeys, _ := admin.NewPasskeys(nil, nil, origin, nil)
-	security := admin.Security{Origin: origin, Auth: auth, Sessions: sessions, Passkeys: passkeys}
+	security := admin.Security{
+		Origin: origin, Auth: auth, Sessions: sessions, Passkeys: passkeys,
+		// The passwordless gate exists only for the native desktop window. A --web
+		// runtime leaves DesktopMode false, so this stays closed and a remote
+		// visitor must present password and TOTP.
+		DesktopPasswordless: r.desktopMode,
+		PasswordLogin:       r.passwordLogin(),
+		DesktopAdmin:        r.desktopAdminName,
+	}
 	business := map[string]http.Handler{
 		"GET /api/v1/events":                         http.HandlerFunc(r.getEvents),
 		"GET /api/v1/kill-switch":                    http.HandlerFunc(r.getKillSwitch),
@@ -510,6 +530,20 @@ func (r *Runtime) TunnelAddr() string {
 		return ""
 	}
 	return r.tunnelAddr
+}
+
+// desktopAdminName resolves the provisioned administrator for the desktop
+// bootstrap. It reports false when no account exists, so the handler fails closed
+// instead of inventing a username.
+func (r *Runtime) desktopAdminName() (string, bool) {
+	if r == nil || r.db == nil {
+		return "", false
+	}
+	var username string
+	if err := r.db.QueryRow(`SELECT username FROM admin_auth ORDER BY username LIMIT 1`).Scan(&username); err != nil {
+		return "", false
+	}
+	return username, username != ""
 }
 
 // SPKIFingerprint identifies the Admin HTTPS certificate for trust pins and

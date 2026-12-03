@@ -54,6 +54,11 @@ func newServeCommand() *cobra.Command {
 			if tunnelAddr != "" {
 				cfg.TunnelAddr = tunnelAddr
 			}
+			// Desktop mode is claimed only when this build actually links the native
+			// host AND the operator did not ask for --web. A headless build run without
+			// --web still serves the HTTPS console to anyone who can reach the port,
+			// so it must never inherit the passwordless desktop entry.
+			cfg.DesktopMode = !webMode && desktopHostAvailable()
 			return serve(cmd.Context(), cfg, webMode)
 		},
 	}

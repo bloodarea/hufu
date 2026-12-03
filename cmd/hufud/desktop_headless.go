@@ -10,6 +10,11 @@ import (
 	"github.com/bloodarea/hufu/internal/runtime"
 )
 
+// desktopHostAvailable reports that this build has no native desktop host. A
+// headless build serves the HTTPS console to anyone who can reach it, so it must
+// never receive the desktop passwordless entry even when --web is omitted.
+func desktopHostAvailable() bool { return false }
+
 func runDesktopOrWeb(ctx context.Context, service *runtime.Runtime) error {
 	return service.Wait(ctx)
 }

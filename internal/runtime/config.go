@@ -39,6 +39,11 @@ type Config struct {
 	Logger             *log.Logger
 	DrainTimeout       time.Duration
 	CredentialWorker   BackgroundWorker
+	// DesktopMode marks the native desktop host. Only this mode may create the
+	// first administrator automatically and grant it a passwordless session; the
+	// HTTPS --web listener must leave it false so a remote visitor never inherits
+	// administrator authority.
+	DesktopMode bool
 }
 
 // LoadConfig reads the supported environment-based configuration. Secret values

@@ -26,6 +26,11 @@ type Session struct {
 	ExpiresAt          time.Time `json:"expiresAt"`
 	PasswordVerifiedAt time.Time `json:"-"`
 	CSRFDigest         [32]byte  `json:"-"`
+	// HostIssued marks a session this process granted itself for the desktop
+	// window instead of one an operator authenticated. It is the only session
+	// kind that may pass the desktop passwordless gate, and it is never
+	// password-verified, so step-up routes still demand a real recheck.
+	HostIssued bool `json:"-"`
 }
 
 // SessionStore adapters must be concurrency-safe and atomically update password verification time.
@@ -108,6 +113,17 @@ func CSRFCookie(value string) *http.Cookie {
 	return &http.Cookie{Name: CSRFCookieName, Value: value, Path: "/", Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: int(SessionLifetime.Seconds())}
 }
 func IssueSession(ctx context.Context, store SessionStore, user string, now time.Time) (*http.Cookie, *http.Cookie, error) {
+	return issueSession(ctx, store, user, now, Session{})
+}
+
+// IssueDesktopSession stamps the desktop-only host provenance onto the stored
+// record. Callers must gate it behind config.DesktopPasswordless, which is set
+// only by the native shell and never by the HTTPS --web listener.
+func IssueDesktopSession(ctx context.Context, store SessionStore, user string, now time.Time) (*http.Cookie, *http.Cookie, error) {
+	return issueSession(ctx, store, user, now, Session{HostIssued: true})
+}
+
+func issueSession(ctx context.Context, store SessionStore, user string, now time.Time, stamp Session) (*http.Cookie, *http.Cookie, error) {
 	if store == nil || user == "" {
 		return nil, nil, ErrUnavailable
 	}
@@ -119,7 +135,10 @@ func IssueSession(ctx context.Context, store SessionStore, user string, now time
 	if e != nil {
 		return nil, nil, ErrUnavailable
 	}
-	s := Session{Username: user, ExpiresAt: now.Add(SessionLifetime), CSRFDigest: sha256.Sum256([]byte(csrf))}
+	stamp.Username = user
+	stamp.ExpiresAt = now.Add(SessionLifetime)
+	stamp.CSRFDigest = sha256.Sum256([]byte(csrf))
+	s := stamp
 	if e := store.SaveSession(ctx, sessionKey(sid), s); e != nil {
 		return nil, nil, ErrUnavailable
 	}

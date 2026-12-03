@@ -255,6 +255,11 @@ async function loadSettings() {
     const sessions = Array.isArray(security.sessions) ? security.sessions : state.session ? [state.session] : [];
     if (!sessions.length) empty('sessionList', '未提供会话列表');
     else $('sessionList').replaceChildren(...sessions.map(s => row(s.username ?? '管理员会话', `到期 ${date(s.expires_at ?? s.expiresAt)} · ${s.ip ?? '当前安全会话'}`, [button(s.current === false ? '强制登出未启用' : '退出当前会话', s.current === false ? () => toast('该能力尚未启用') : logout)])));
+    const passwordLogin = s.password_login ?? {};
+    $('passwordLoginToggle').checked = passwordLogin.enabled === true;
+    text('passwordLoginReason', passwordLogin.revealable === false
+      ? '当前账号没有可查看的自动生成凭据；开关仍可配置，但关闭后将无法再读取密码'
+      : (passwordLogin.desktop_hosted ? '桌面版默认无需密码即可进入；开启后下次启动需要密码与 TOTP' : 'Web 模式始终需要密码与 TOTP 登录；此处只影响桌面版'));
     text('aboutVersion', s.version ?? '未提供版本'); text('sideVersion', s.version ?? 'v0.1'); text('aboutLicense', s.license ?? '未提供许可信息');
     if (s.gateway) gateway({ gateway: s.gateway });
   });
@@ -270,6 +275,19 @@ function showLogin() {
 async function connect() {
   state.session = await api.request('/session'); $('loginScreen').hidden = true; $('appMain').inert = false; $('logoutButton').hidden = false;
   text('apiStatus', '● 已连接'); await refreshCurrent(); openEvents();
+}
+// Desktop-only passwordless entry. The server refuses this on the --web listener,
+// so a refused call falls back to the normal login ceremony without any client
+// side trust decision.
+async function bootstrap() {
+  await api.csrf();
+  // Always ask the server for the desktop bootstrap. The native host marker arrives
+  // asynchronously (it is injected on the navigation-complete event, which may fire
+  // after this module runs), so a client-side window check would race with it. The
+  // server is the only judge: the --web listener refuses this call, and a refusal
+  // simply falls through to the password login ceremony below.
+  try { await api.request('/auth/desktop-session', { method: 'POST' }); } catch { /* not a desktop host, or password login is on */ }
+  await connect();
 }
 async function logout() { await api.request('/auth/logout', { method: 'POST', body: {} }); showLogin(); }
 async function refreshCurrent() {
@@ -327,6 +345,24 @@ $('passkeyLogin').addEventListener('click', () => safely(async () => {
   await api.request('/auth/passkey/finish', { method: 'POST', body: { id: credential.id, rawId: encode(credential.rawId), type: credential.type, response: { authenticatorData: encode(credential.response.authenticatorData), clientDataJSON: encode(credential.response.clientDataJSON), signature: encode(credential.response.signature), userHandle: credential.response.userHandle ? encode(credential.response.userHandle) : null }, clientExtensionResults: credential.getClientExtensionResults() } });
   await connect();
 }));
+$('passwordLoginToggle').addEventListener('change', event => {
+  const wanted = event.target.checked;
+  // The switch is a credential decision: it needs a fresh step-up in both
+  // directions, so it goes through the shared confirmation modal.
+  confirmAction(wanted ? '开启「需要密码登录」' : '关闭「需要密码登录」',
+    wanted ? '下次桌面版启动将要求输入管理员密码与 TOTP；当前会话不受影响。' : '桌面版将不再要求密码即可进入控制台；Web 模式仍然需要登录。',
+    '/auth/password-login', 'PUT', { enabled: wanted }, true, loadSettings).catch(() => { event.target.checked = !wanted; });
+});
+$('revealCredentials').addEventListener('click', () => safely(async () => {
+  // The server decides which proof it accepts: an explicit password here, or the
+  // desktop bootstrap session while password login is still off. No client-side
+  // trust decision is involved.
+  const result = await api.request('/auth/password/reveal', { method: 'POST', body: {} });
+  text('credentialPassword', result.password ?? '—'); text('credentialTotp', result.totp_seed ?? '—');
+  $('credentialPanel').hidden = false; toast('已显示自动生成的登录凭据；请立即保存到可信位置');
+}));
+$('copyCredentialPassword').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('credentialPassword').textContent); toast('已复制密码'); }));
+$('copyCredentialTotp').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('credentialTotp').textContent); toast('已复制 TOTP 种子'); }));
 $('adminAuthForm').addEventListener('submit', event => {
   event.preventDefault(); $('newAdminPassword').value = '';
   toast('在线修改管理员密码在当前版本尚未启用，本次未做任何修改');
@@ -347,4 +383,4 @@ document.addEventListener('keydown', event => {
 setInterval(updateCountdowns, 1000);
 window.addEventListener('pagehide', () => state.source?.close());
 navigate(location.hash.slice(1));
-safely(async () => { await api.csrf(); await connect(); });
+safely(bootstrap);
