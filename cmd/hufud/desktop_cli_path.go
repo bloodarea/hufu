@@ -41,10 +41,18 @@ func saveCLIPath(ctx context.Context, service *runtime.Runtime, path string) err
 // resolveCLI picks the executable for enrollment: the stored choice first, then
 // the binary beside this executable, then PATH.
 func resolveCLI(ctx context.Context, service *runtime.Runtime) string {
+	path, _ := resolveCLIWithSearch(ctx, service)
+	return path
+}
+
+// resolveCLIWithSearch reports the executable plus the locations examined, so a
+// failed enrollment can tell the operator where the desktop already looked
+// instead of only saying nothing was found.
+func resolveCLIWithSearch(ctx context.Context, service *runtime.Runtime) (string, []string) {
 	if stored := readCLIPath(ctx, service); stored != "" {
-		return stored
+		return stored, nil
 	}
-	return locateCLI()
+	return discoverCLI()
 }
 
 // promptForCLI shows a file dialog and returns the validated selection. An

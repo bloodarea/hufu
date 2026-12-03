@@ -1,6 +1,41 @@
 # Hufu v0.1 快速上手
 
-Hufu 将上游长效凭据保留在服务端，为独立设备提供经审批、按资源和操作授权的访问。当前入口为 `hufud` 服务端与 `hufu` 客户端。以下命令使用 Windows PowerShell，从仓库根目录执行；使用两个终端分别运行服务端和客户端。
+Hufu 将上游长效凭据保留在服务端，为独立设备提供经审批、按资源和操作授权的访问。
+
+有两条路子：
+
+- **Windows 桌面版（推荐）**：服务端内置在桌面进程里，首次启动自动建号，界面里就能完成接入与授权。见 [§0 桌面版最短路径](#0-桌面版最短路径)。
+- **浏览器版 / 无桌面环境**：需要先用命令创建管理员，再按 §1 起的步骤操作。
+
+以下命令使用 Windows PowerShell，从仓库根目录执行。
+
+## 0. 桌面版最短路径
+
+如果只需要 Windows 桌面版，走这一段就够了：
+
+```powershell
+# 构建（产物在 bin/windows-amd64/）
+sh scripts/build.sh
+
+# 生成 KEK（生产环境请改用 HUFU_KEK_FILE）
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:HUFU_KEK = [Convert]::ToBase64String($bytes)
+
+# 启动：无需任何初始化命令，窗口直接进入已登录的控制台
+.\bin\windows-amd64\hufud-desktop.exe serve --data-dir .\data
+```
+
+首次启动会自动生成管理员密码与 TOTP 种子（均以 KEK 加密保存），**默认不启用密码登录**。密码可在「系统设置」查看，也可在那里开启「需要密码登录」。
+
+接着在概览页：
+
+1. 复制**接入码**，在客户端机器执行 `hufu connect <接入码>`；
+2. 或在同一台机器上直接点**「本机接入」**，由桌面调用 CLI 完成；
+3. 在「设备」页批准该请求；
+4. 在「上游与授权」页添加 Provider 与策略（默认拒绝，必须显式授权）。
+
+如果桌面找不到 CLI，概览页的「选择 CLI 路径」可手动指定。
 
 ## 1. 构建
 
@@ -53,9 +88,9 @@ $env:HUFU_KEK_FILE = $kekPath
 
 **Admin SPKI 与 tunnel SPKI 是两个不同指纹，对应不同密钥。** `admin_spki`（启动日志的兼容字段 `SPKI` 也指它）用于核对 Admin HTTPS 证书；`tunnel_spki` 才是 `hufu trust add --pin` 需要的业务隧道指纹。请通过可信的带外渠道取得完整指纹，不能互换、不能在连接失败后盲目接受新指纹。
 
-## 4. 创建首个管理员账号
+## 4. 创建首个管理员账号（仅浏览器版）
 
-首次使用先在服务端本机创建管理员账号：
+桌面版不需要这一步——它会自动建号。浏览器版（`hufud serve --web`）没有原生窗口，必须在服务端本机创建首个管理员：
 
 ```bash
 hufud admin init --username admin
@@ -74,12 +109,18 @@ TOTP seed (登记到认证器后立即清除终端记录): FT7D45ATUHE2XFNBFZYYO
 
 **当前版本不支持在线修改管理员密码**：控制台的「更新管理员密码」入口会明确提示未启用，不提交任何请求。需要更换密码时，删除数据目录下的数据库后重新执行 `hufud admin init`（会同时重建 TOTP 种子）。
 
-## 5. 固定隧道信任并申请绑定
+## 5. 接入设备
 
-在客户端终端使用独立数据目录；不要与本机服务端共享身份目录。把示例值替换为可信渠道得到的实际 `tunnel_spki`。
+一条命令完成固定指纹与申请绑定。**接入码**由服务端控制台概览页显示，或由本机管理员抄录；它是带外信任根，不经网络传输。
 
 ```powershell
 $clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir connect HU1-044K2-CHQ5R-...
+```
+
+如果需要分开执行，等价的旧命令仍然可用：
+
+```powershell
 .\bin\windows-amd64\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
 .\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
 ```

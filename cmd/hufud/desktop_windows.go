@@ -37,9 +37,9 @@ func runDesktopOrWeb(ctx context.Context, service *runtime.Runtime) error {
 		return path, "已保存，后续接入将使用该文件"
 	}
 	cfg.Enroll = func(code string) gui.EnrollResult {
-		cliPath := resolveCLI(ctx, service)
+		cliPath, examined := resolveCLIWithSearch(ctx, service)
 		if cliPath == "" {
-			return gui.EnrollResult{Message: "本机未找到 hufu 命令行工具，请在设置中选择其路径，或手动复制接入码"}
+			return gui.EnrollResult{Message: "本机未找到 hufu 命令行工具（已搜索：" + describeDiscovery(examined) + "）。请点「选择 CLI 路径」指定，或手动复制接入码"}
 		}
 		result := gate.start(func() enrollmentResult {
 			return enrollViaCLI(ctx, cliPath, code, "")

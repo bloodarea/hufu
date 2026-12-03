@@ -19,8 +19,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -99,22 +97,11 @@ func firstLine(out []byte) string {
 
 // locateCLI finds the hufu binary that shipped beside this executable, so the
 // desktop never runs a program from an arbitrary path.
+// locateCLI resolves an installed CLI through the shared discovery order, so
+// this path and the message shown to the operator can never disagree.
 func locateCLI() string {
-	name := "hufu"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	exe, err := os.Executable()
-	if err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), name)
-		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
-			return candidate
-		}
-	}
-	if found, lookErr := exec.LookPath(name); lookErr == nil {
-		return found
-	}
-	return ""
+	path, _ := discoverCLI()
+	return path
 }
 
 // enrollment expects at most one enrollment at a time so repeated clicks cannot

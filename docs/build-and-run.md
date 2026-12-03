@@ -1,6 +1,6 @@
 # 构建与使用
 
-本文件说明如何从源码构建 Hufu，以及构建产物怎么用。产品功能的完整说明见 [quickstart.md](quickstart.md)、[cli.md](cli.md)、[admin-console.md](admin-console.md) 与 [security.md](security.md)。
+本文件说明如何构建 Hufu，以及构建产物怎么用。产品功能的完整说明见 [quickstart.md](quickstart.md)、[cli.md](cli.md)、[admin-console.md](admin-console.md) 与 [security.md](security.md)。
 
 ## 构建
 
@@ -12,9 +12,9 @@ sh scripts/build.sh
 
 | 产物 | 用途 |
 | --- | --- |
-| `hufud` | 服务端，`-tags nogui` 纯 Go 构建，提供 Admin HTTPS 与业务 mTLS 隧道；`--web` 启动浏览器版控制台 |
-| `hufu` | 跨平台 CLI：设备信任、绑定、受管命令执行、Git 凭据助手 |
-| `hufud-desktop` | Windows 桌面版控制台（Wails v3 + WebView2 原生窗口与托盘），仅 Windows/amd64 |
+| `hufud-desktop` | **Windows 桌面版**：服务端与界面在同一个进程内，启动即用 |
+| `hufu` | 跨平台 CLI：设备接入、受管命令执行、Git 凭据助手 |
+| `hufud` | 服务端（`-tags nogui`，纯 Go）：供无桌面环境的浏览器版使用 |
 
 交叉编译其他平台：
 
@@ -23,81 +23,104 @@ sh scripts/build.sh linux amd64
 sh scripts/build.sh darwin arm64
 ```
 
-非 Windows 平台不产出 `hufud-desktop`——桌面壳依赖 WebView2，只在 Windows 存在。服务端与 CLI 为纯 Go 构建（`CGO_ENABLED=0`），可在容器与无桌面环境运行。
+非 Windows 平台不产出 `hufud-desktop`——桌面壳依赖 WebView2，只在 Windows 存在。`hufud` 与 `hufu` 为纯 Go 构建（`CGO_ENABLED=0`），可在容器与无桌面环境运行。
 
-## 首次运行
+## 桌面版：开箱即用
 
-Hufu 使用环境变量配置密钥来源，首次启动前需要先在服务端本机创建管理员账号。
+桌面版把服务端内置在同一个进程里，**首次启动会自动创建管理员账号**，不需要执行任何命令。
+
+```powershell
+.\bin\windows-amd64\hufud-desktop.exe serve --data-dir .\data
+```
+
+窗口直接进入已登录的控制台。首次启动的账号细节：
+
+- 自动生成一个随机管理员密码与一个 TOTP 种子，两者都以 KEK 加密存放
+- **默认不启用密码登录**，所以打开即进入控制台
+- 密码与种子可在「系统设置」中查看，也可随时开启「需要密码登录」，开启后下次启动就需要密码 + 动态码
+
+启动前必须提供一个 KEK（Windows）：
+
+```powershell
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:HUFU_KEK = [Convert]::ToBase64String($bytes)
+```
 
 Linux / macOS：
 
 ```bash
-# 1. 生成并保管一个 32 字节 KEK（生产请使用受保护的密钥文件源 HUFU_KEK_FILE）
 export HUFU_KEK="$(head -c 32 /dev/urandom | base64)"
-
-# 2. 创建首个管理员（密码由标准输入读取，不进入 shell 历史）
-printf '你的管理员密码\n' | ./bin/linux-amd64/hufud admin init --username admin --data-dir ./data
 ```
 
-Windows（PowerShell）：
+生产环境请改用受保护的密钥文件源 `HUFU_KEK_FILE`，不要把 KEK 留在环境变量里。
 
-```powershell
-# 1. 生成 32 字节 KEK
-$bytes = New-Object byte[] 32
-[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-$env:HUFU_KEK = [Convert]::ToBase64String($bytes)
+## 浏览器版：需先创建管理员
 
-# 2. 创建首个管理员：把密码写入标准输入，命令会提示后读取
-"你的管理员密码" | .\bin\windows-amd64\hufud.exe admin init --username admin --data-dir .\data
-```
-
-命令会打印一次 TOTP 种子，把它登记到认证器 App 后清除终端记录。
-
-`admin init` 会拒绝在已有账号时执行，避免覆盖唯一管理员导致自锁。
-
-## 启动服务
+浏览器版（`hufud`）没有原生窗口，因此不会自动建号，必须先在服务端本机创建管理员：
 
 ```bash
-# 浏览器版：控制台通过 Admin HTTPS 提供
+printf '你的管理员密码\n' | ./bin/windows-amd64/hufud admin init --username admin --data-dir ./data
+```
+
+该命令会打印一次 TOTP 种子，登记到认证器后清除终端记录。**它拒绝在已有账号时执行**，避免覆盖唯一管理员导致自锁。
+
+然后启动：
+
+```bash
 HUFU_DATA_DIR=./data ./bin/windows-amd64/hufud serve --web \
   --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9090
-
-# Windows 桌面版：省略 --web 即打开原生窗口
-HUFU_DATA_DIR=./data ./bin/windows-amd64/hufud-desktop serve \
-  --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9090
 ```
 
-启动日志会打印 Admin 与隧道的 SPKI 指纹。这两个指纹是设备信任的带外凭据：
+浏览器打开 `https://127.0.0.1:8443`，用密码 + TOTP 登录。
 
-```
-hufud ready: SPKI=sha256:… admin_spki=sha256:… tunnel_spki=sha256:… admin=https://127.0.0.1:8443 tunnel=127.0.0.1:9090
-```
+### 安全边界：浏览器版永不免登录
 
-随后在浏览器打开 `https://127.0.0.1:8443`，用管理员密码 + TOTP 登录。
+桌面免登录依赖「构建里链接了原生桌面壳」这一事实。`hufud`（`-tags nogui`）不含桌面壳，所以：
 
-## 接入一台设备
+- 即使**省略 `--web`**，它也不会自动建号，也不会签发免登录会话
+- 未登录访问 `/api/v1/overview` 与 `/api/v1/settings` 一律返回 `401`
 
-在客户端机器上：
+原因很直接：无头构建会把控制台提供给任何能连上该端口的人，若继承免登录就等于把管理员权限公开。
+
+## 接入一台设备：一条命令
+
+控制台概览页会显示一个**接入码**（形如 `HU1-044K2-…`）和可直接复制的命令。在客户端机器上执行：
 
 ```bash
-# 固定隧道身份（指纹来自服务端启动日志的 tunnel_spki）
-./bin/windows-amd64/hufu trust add --server <服务端地址:9090> --pin sha256:<tunnel_spki>
-
-# 申请绑定，得到一个 8 位一次性短码
-./bin/windows-amd64/hufu --server <服务端地址:9090> bind
+hufu connect HU1-044K2-CHQ5R-...
 ```
 
-回到服务端执行审批：
+一条命令即完成「固定服务器指纹 → 申请绑定」，并输出 8 位审批码与下一步指引。
+
+接入码是**带外信任根**：它由服务端本地界面显示、由人抄录或扫码，不经网络传输。抄错的字符会被 Crockford base32 别名与 CRC 校验拦下。
+
+随后在服务端批准（审批必须人工，不会自动通过）：
 
 ```bash
-./bin/windows-amd64/hufud admin device approve <8位短码>
+hufud admin device approve <8位审批码>
 ```
 
-审批后客户端即可连接：
+或在控制台的「设备」页点审批。批准后客户端即可连接：
 
 ```bash
-./bin/windows-amd64/hufu --server <服务端地址:9090> status --connect
+hufu status --server <地址:端口> --connect
 ```
+
+### 同机一键接入
+
+如果 CLI 与桌面版在同一台机器上，不必开终端：概览页的**「本机接入」**按钮会由桌面进程直接调用 CLI 完成上述两步，结果显示在窗口里。
+
+桌面按以下顺序寻找 CLI：
+
+1. 操作员在「选择 CLI 路径」中显式指定的文件（保存在 `meta_config.desktop.cli_path`）
+2. 桌面程序同目录的 `hufu.exe`
+3. 常见安装位置：`%LOCALAPPDATA%\Programs\hufu`、`%LOCALAPPDATA%\hufu`、`%ProgramFiles%\hufu`
+4. `PATH`
+
+都找不到时，按钮会报告已搜索的位置，并提示改用「选择 CLI 路径」或手动复制接入码。
+
+被选中的可执行文件必须通过校验：普通文件（不跟随符号链接）、文件名必须是 `hufu.exe`/`hufu`、路径不含 NUL/CR/LF 且首尾无空白。子进程环境会剥离 `HUFU_KEK`、身份口令与数据目录——客户端进程不该持有服务端密钥。
 
 ## 使用受管资源
 
@@ -106,17 +129,17 @@ hufud ready: SPKI=sha256:… admin_spki=sha256:… tunnel_spki=sha256:… admin=
 配置完成后：
 
 ```bash
-# npm 受管包：桥接仅接管 <scope>/ 开头的包
-./bin/windows-amd64/hufu exec --provider <provider-id> --scope @yourscope -- npm view @yourscope/pkg version
+# npm 受管包：桥接只接管 <scope>/ 开头的包
+hufu exec --provider <provider-id> --scope @yourscope -- npm view @yourscope/pkg version
 
 # Git 受管仓库：重写 URL 到受管上游
-./bin/windows-amd64/hufu exec --provider <provider-id> --upstream https://git.example.com/ -- git clone https://git.example.com/team/repo.git
+hufu exec --provider <provider-id> --upstream https://git.example.com/ -- git clone https://git.example.com/team/repo.git
 
 # GitHub App 短票直连
-git config --global credential.helper 'hufu git-helper'   # 需 hufu 在 PATH 中
+git config --global credential.helper 'hufu git-helper'
 ```
 
-`hufu exec` 只接受 `npm` 与 `git`，其他命令会被拒绝。
+`hufu exec` 只接受 `npm` 与 `git`。
 
 ## 验证构建
 
@@ -126,4 +149,4 @@ sh scripts/check.sh              # 安全与规范守门
 node scripts/e2e/run-all.mjs     # 真实二进制端到端复验（三套件）
 ```
 
-端到端复验会自行构建所需的全部二进制并在隔离目录中运行，不会修改 `bin/` 里的发布产物。
+端到端复验会自行构建所需二进制并在隔离目录中运行，不修改 `bin/` 里的发布产物。

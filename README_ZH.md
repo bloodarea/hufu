@@ -32,6 +32,29 @@ sh scripts/build.sh
 
 构建产物与服务端、CLI、桌面版各自的启动方式见 [构建与使用](docs/build-and-run.md)。
 
+### 桌面版最短路径（推荐）
+
+桌面版把服务端内置在同一进程里，**首次启动自动创建管理员**，无需任何初始化命令：
+
+```powershell
+# 生成 KEK（生产环境请改用 HUFU_KEK_FILE）
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:HUFU_KEK = [Convert]::ToBase64String($bytes)
+
+# 启动：窗口直接进入已登录的控制台
+.\bin\windows-amd64\hufud-desktop.exe serve --data-dir .\data
+```
+
+自动生成的密码与 TOTP 种子均以 KEK 加密保存，默认不启用密码登录；密码可在「系统设置」查看，也可在那里开启「需要密码登录」。
+
+概览页显示**接入码**，客户端执行 `hufu connect <接入码>` 一条命令即可申请绑定；同机场景可直接点「本机接入」由桌面调用 CLI 完成。
+
+### 浏览器版：显式创建管理员
+
+无桌面外壳时不会自动建号，需在服务端本机执行：
+
+```powershell
 $serverDir = Join-Path $env:LOCALAPPDATA 'HufuServer'
 New-Item -ItemType Directory -Force $serverDir | Out-Null
 $kekPath = Join-Path $serverDir 'kek-v1.bin'
@@ -63,12 +86,18 @@ KEK 文件是 **32 字节原始随机数据**，不是十六进制或 Base64 文
 
 **Admin SPKI 与 tunnel SPKI 是两个不同指纹。** 启动日志的 `admin_spki`（以及兼容字段 `SPKI`）对应 Admin HTTPS；只有 `tunnel_spki` 能用于 `hufu trust add`。必须从可信带外渠道核对完整指纹。
 
-### 固定信任、绑定和审批
+### 接入设备与审批
 
-客户端终端使用独立身份目录；把占位值替换为已核对的隧道 SPKI：
+一条命令完成「固定指纹 → 申请绑定」。接入码由服务端控制台概览页显示（形如 `HU1-044K2-…`），是带外信任根，不经网络传输：
 
 ```powershell
 $clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir connect HU1-044K2-CHQ5R-...
+```
+
+需要分开执行时，等价的旧命令仍然可用：
+
+```powershell
 .\bin\windows-amd64\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
 .\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
 ```
@@ -82,7 +111,7 @@ $env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
 .\bin\windows-amd64\hufud.exe admin device approve <8-digit-code>
 ```
 
-尖括号中的内容须替换，不能原样执行。审批使设备 active，但新增 **0 条资源策略**。控制台首次使用前，需要运营者按[快速上手](docs/quickstart.md)预置 Argon2id 密码哈希及 KEK 加密的 TOTP 三件套。随后核对 Admin 证书，打开 `https://127.0.0.1:8443`，以密码与 TOTP 登录，创建受支持的 Provider，为设备显式授权资源及操作。
+尖括号中的内容须替换，不能原样执行。审批使设备 active，但新增 **0 条资源策略**——默认拒绝，必须显式授权才能访问资源。桌面版首次启动会自动建号并进入控制台；浏览器版则需运营者按[快速上手](docs/quickstart.md)预置 Argon2id 密码哈希及 KEK 加密的 TOTP 三件套。随后在控制台创建受支持的 Provider，为设备显式授权资源及操作。
 
 ```powershell
 .\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json

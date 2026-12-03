@@ -50,6 +50,34 @@ $env:HUFU_KEK_FILE = $kekPath
 
 The KEK file is **32 raw random bytes**, not hex or Base64. Do not overwrite an existing KEK; verify that the ACL command succeeds and retain a protected backup. Never commit it or send it to clients.
 
+### Desktop: the shortest path
+
+The desktop build runs the service inside the same process and **creates the first administrator on launch**, so no initialisation command is needed:
+
+```powershell
+# Generate a KEK (use HUFU_KEK_FILE in production)
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$env:HUFU_KEK = [Convert]::ToBase64String($bytes)
+
+# Launch: the window opens straight into an authenticated console
+.\bin\windows-amd64\hufud-desktop.exe serve --data-dir .\data
+```
+
+The generated password and TOTP seed are both sealed with the KEK, and password login is disabled by default; the password can be revealed under Settings, where password login can also be enabled.
+
+The overview page shows an **access code**, so a client enrols with one command, `hufu connect <access-code>`. On the same machine, use the 本机接入 button instead and the desktop runs the CLI for you.
+
+### Web build: create the administrator explicitly
+
+A headless build has no native window, so it never provisions an account by itself. Create one on the server host:
+
+```powershell
+"your-admin-password" | .\bin\windows-amd64\hufud.exe admin init --username admin --data-dir .\data
+```
+
+Then start it and log in with password plus TOTP. Unauthenticated requests to `/api/v1/overview` and `/api/v1/settings` return 401 on this listener, including when `--web` is omitted: a headless binary must never inherit the desktop passwordless session.
+
 ### Start the service
 
 ```powershell
@@ -60,7 +88,7 @@ This local trial keeps both endpoints on loopback. The service defaults are Admi
 
 **Admin SPKI and tunnel SPKI are two different fingerprints.** The startup `admin_spki` (also shown as legacy `SPKI`) identifies the Admin HTTPS certificate. Only `tunnel_spki` belongs in `hufu trust add`. Verify the complete fingerprint out of band.
 
-### Trust, bind, and approve
+### Enrol and approve
 
 In a client terminal, use a separate identity directory. Replace the fingerprint placeholder with the verified tunnel SPKI:
 
