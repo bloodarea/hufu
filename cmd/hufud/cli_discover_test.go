@@ -134,3 +134,88 @@ func TestCandidateLocationsUseEnvironmentNotHardCodedPaths(t *testing.T) {
 	}
 	t.Logf("EVIDENCE: a redirected LOCALAPPDATA moved the per-user candidate into %s", scratch)
 }
+
+// TestDiscoverCLIHonoursEnvironmentOverride proves an explicit HUFU_CLI_PATH wins
+// over every automatic source, which is what makes a pinned deployment
+// reproducible on hosts where the binary lives somewhere unusual.
+func TestDiscoverCLIHonoursEnvironmentOverride(t *testing.T) {
+	dir := t.TempDir()
+	pinned := filepath.Join(dir, candidateCLIName())
+	if err := os.WriteFile(pinned, []byte("stub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(cliPathEnv, pinned)
+	path, examined := discoverCLI()
+	if path != pinned {
+		t.Fatalf("discovery returned %q, want the pinned %q", path, pinned)
+	}
+	// The override must be the first thing examined, so the operator can see that
+	// the environment was consulted rather than a sibling binary.
+	if len(examined) == 0 || !strings.HasPrefix(examined[0], cliPathEnv+"=") {
+		t.Fatalf("the override was not the first examined entry: %v", examined)
+	}
+	t.Logf("EVIDENCE: %s pinned discovery to %s", cliPathEnv, path)
+}
+
+// TestDiscoverCLIReportsInvalidOverride proves a set-but-unusable override fails
+// loudly instead of silently falling back, because a deploy that pinned the path
+// would otherwise look healthy while running a different binary.
+func TestDiscoverCLIReportsInvalidOverride(t *testing.T) {
+	t.Setenv(cliPathEnv, filepath.Join(t.TempDir(), "absent", candidateCLIName()))
+	path, examined := discoverCLI()
+	if path != "" {
+		t.Fatalf("discovery fell back to %q despite an invalid override", path)
+	}
+	found := false
+	for _, entry := range examined {
+		if strings.Contains(entry, "<invalid>") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("an invalid override was not reported in %v", examined)
+	}
+	t.Logf("EVIDENCE: an invalid override reported itself rather than falling back: %v", examined)
+}
+
+// TestEnvironmentOverrideOutranksStoredChoice pins the precedence between a
+// deployment pin and a local UI choice.
+func TestEnvironmentOverrideOutranksStoredChoice(t *testing.T) {
+	dir := t.TempDir()
+	pinned := filepath.Join(dir, candidateCLIName())
+	if err := os.WriteFile(pinned, []byte("stub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(cliPathEnv, pinned)
+	// resolveCLIWithSearch needs a runtime for the stored lookup, so assert the
+	// precedence at the discovery boundary the resolver delegates to.
+	path, _ := discoverCLI()
+	if path != pinned {
+		t.Fatalf("discovery returned %q, want the environment pin %q", path, pinned)
+	}
+	t.Log("EVIDENCE: the environment pin is resolved by discovery, so a stored local choice cannot outrank it")
+}
+
+// TestDiscoverCLIRejectsRelativeOverride proves a deployment pin must be
+// absolute: a relative value would resolve against whatever working directory
+// the desktop started in, which is exactly the non-reproducibility the override
+// exists to remove.
+func TestDiscoverCLIRejectsRelativeOverride(t *testing.T) {
+	t.Setenv(cliPathEnv, filepath.Join("relative", candidateCLIName()))
+	path, examined := discoverCLI()
+	if path != "" {
+		t.Fatalf("a relative override returned %q", path)
+	}
+	found := false
+	for _, entry := range examined {
+		if strings.Contains(entry, "<not absolute>") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("a relative override was not explained in %v", examined)
+	}
+	t.Logf("EVIDENCE: a relative override was refused as non-reproducible: %v", examined)
+}

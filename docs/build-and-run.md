@@ -113,10 +113,22 @@ hufu status --server <地址:端口> --connect
 
 桌面按以下顺序寻找 CLI：
 
-1. 操作员在「选择 CLI 路径」中显式指定的文件（保存在 `meta_config.desktop.cli_path`）
-2. 桌面程序同目录的 `hufu.exe`
-3. 常见安装位置：`%LOCALAPPDATA%\Programs\hufu`、`%LOCALAPPDATA%\hufu`、`%ProgramFiles%\hufu`
-4. `PATH`
+1. 环境变量 `HUFU_CLI_PATH` 指定的文件
+2. 操作员在「选择 CLI 路径」中显式指定的文件（保存在 `meta_config.desktop.cli_path`）
+3. 桌面程序同目录的 `hufu.exe`
+4. 常见安装位置：`%LOCALAPPDATA%\Programs\hufu`、`%LOCALAPPDATA%\hufu`、`%ProgramFiles%\hufu`
+5. `PATH`
+
+**环境变量优先于界面保存的选择**：环境变量描述的是这台机器如何被部署，而保存值只是本机偏好；固定了路径的部署应当以它为准。
+
+`HUFU_CLI_PATH` 必须是**绝对路径**：相对路径会随桌面启动时的工作目录变化解析，正好破坏了固定路径想要的可复现性。
+
+`HUFU_CLI_PATH` 一旦设置就必须有效。若它指向的文件不可用，桌面会报错并列出该设置，而**不会静默回退**——否则一次配置错误会在不知情的情况下运行另一个程序：
+
+```powershell
+$env:HUFU_CLI_PATH = "C:\Program Files\hufu\hufu.exe"
+.\bin\windows-amd64\hufud-desktop.exe serve --data-dir .\data
+```
 
 都找不到时，按钮会报告已搜索的位置，并提示改用「选择 CLI 路径」或手动复制接入码。
 

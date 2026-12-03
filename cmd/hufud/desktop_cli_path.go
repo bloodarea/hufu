@@ -6,6 +6,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/bloodarea/hufu/internal/runtime"
@@ -49,6 +51,12 @@ func resolveCLI(ctx context.Context, service *runtime.Runtime) string {
 // failed enrollment can tell the operator where the desktop already looked
 // instead of only saying nothing was found.
 func resolveCLIWithSearch(ctx context.Context, service *runtime.Runtime) (string, []string) {
+	// An environment override outranks a stored choice: the environment describes
+	// how this host was deployed, while the stored value is only a local
+	// preference, and a deploy that pins the CLI expects it to win.
+	if raw := strings.TrimSpace(os.Getenv(cliPathEnv)); raw != "" {
+		return discoverCLI()
+	}
 	if stored := readCLIPath(ctx, service); stored != "" {
 		return stored, nil
 	}

@@ -19,7 +19,28 @@ import (
 // discoverCLI returns the first executable that passes validateCLIPath, plus the
 // list of locations it examined so a failure can be explained rather than
 // guessed at.
+// cliPathEnv lets a deployment pin the CLI without a per-machine UI choice, which
+// is what makes a packaged install reproducible across many hosts.
+const cliPathEnv = "HUFU_CLI_PATH"
+
 func discoverCLI() (path string, examined []string) {
+	// An environment override is checked first: an operator who set it means it,
+	// and silently preferring a sibling binary would hide a misconfigured deploy.
+	if raw := strings.TrimSpace(os.Getenv(cliPathEnv)); raw != "" {
+		examined = append(examined, cliPathEnv+"="+raw)
+		// A relative override would resolve against whatever working directory the
+		// desktop happened to start in, so a deployment pin must be absolute to be
+		// reproducible across launches.
+		if !filepath.IsAbs(raw) {
+			return "", append(examined, cliPathEnv+":<not absolute>")
+		}
+		if err := validateCLIPath(raw); err == nil {
+			return raw, examined
+		}
+		// A set-but-invalid override is reported, not skipped: the operator asked
+		// for this path, so falling back quietly would look like it worked.
+		return "", append(examined, cliPathEnv+":<invalid>")
+	}
 	examined = append(examined, candidateLocations()...)
 	for _, candidate := range examined {
 		if err := validateCLIPath(candidate); err == nil {
