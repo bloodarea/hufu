@@ -6,6 +6,7 @@ package gui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -102,6 +103,27 @@ func runDesktop(cfg DesktopConfig, profile string) error {
 			}
 			if strings.HasPrefix(message, "hufu:external:") {
 				openDesktopExternal(strings.TrimPrefix(message, "hufu:external:"), cfg.origin())
+				return
+			}
+			if strings.HasPrefix(message, "hufu:enroll:") {
+				// The page asks the host to run the sibling CLI with the code the
+				// server itself produced. The payload is parsed and validated here;
+				// the page cannot select a program or append flags.
+				code := strings.TrimSpace(strings.TrimPrefix(message, "hufu:enroll:"))
+				if cfg.Enroll == nil || !AccessCodeShape(code) {
+					return
+				}
+				// Running the child blocks, so the wait happens off the UI thread and
+				// the outcome is delivered with a page event once it settles.
+				go func() {
+					result := cfg.Enroll(code)
+					payload, err := json.Marshal(map[string]any{"ok": result.OK, "message": result.Message})
+					if err != nil || shell.window == nil {
+						return
+					}
+					script := "window.dispatchEvent(new CustomEvent('hufu:enroll-result',{detail:" + string(payload) + "}))"
+					shell.window.ExecJS(script)
+				}()
 				return
 			}
 			switch message {

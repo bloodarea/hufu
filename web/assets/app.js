@@ -326,6 +326,24 @@ $('reducedMotion').addEventListener('change', e => setAccessibility('motion', e.
 $('sideGateway').addEventListener('click', () => navigate('overview'));
 $('copyTrust').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('trustCommand').textContent); toast('已复制公钥信任命令'); }));
 $('copyAccessCode').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('accessCommand').textContent); toast('已复制接入命令'); }));
+// One-click local enrollment. Only the native desktop host implements this, so
+// the button stays disabled in a browser where no host can run the CLI.
+if (typeof window.chrome?.webview?.postMessage === 'function') $('enrollLocal').disabled = false;
+$('enrollLocal').addEventListener('click', () => {
+  const code = $('accessCode').textContent;
+  if (!/^HU1-[0-9A-Z-]{8,}$/.test(code)) return;
+  window.chrome.webview.postMessage('hufu:enroll:' + code);
+  const status = $('enrollStatus'); status.hidden = false; text('enrollStatus', '正在本机接入…');
+});
+// The desktop host dispatches this after the CLI finishes, so the window shows
+// the real outcome instead of an optimistic message.
+window.addEventListener('hufu:enroll-result', event => {
+  const result = event?.detail;
+  if (!result || typeof result !== 'object') return;
+  const status = $('enrollStatus'); status.hidden = false;
+  text('enrollStatus', typeof result.message === 'string' ? result.message : '接入完成');
+  if (result.ok) toast('已在本机发起接入，请在设备页批准该请求');
+});
 $('copyAdminSpki').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('adminSpkiFingerprint').textContent); toast('已复制管理入口证书指纹'); }));
 $('killToggle').addEventListener('click', () => confirmAction(state.kill ? '确认解除全局熔断' : '确认开启全局熔断', state.kill ? '解除后新授权和代理请求将恢复，仍需满足设备状态和显式 ACL。' : '将立即阻断所有新授权并中断活跃代理流。管理入口保持可用。', '/kill-switch', 'PUT', { enabled: !state.kill }, true, loadOverview));
 $('refreshDevices').addEventListener('click', () => safely(loadDevices)); $('deviceSearch').addEventListener('input', renderDevices);

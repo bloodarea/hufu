@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/url"
+	"strings"
 )
 
 var ErrDesktopUnsupported = errors.New("desktop host is unavailable on this build; use --web")
@@ -33,6 +34,35 @@ type DesktopConfig struct {
 	OnQuit          func() error
 	OnKillSwitch    func(enable bool) error
 	SPKIFingerprint string
+	// Enroll, when set, runs a local CLI enrollment for an access code the page
+	// supplies. It is injected by the desktop executable so this package never
+	// decides which program to run; nil disables the feature entirely.
+	Enroll func(code string) EnrollResult
+}
+
+// EnrollResult is the code-free outcome the console displays.
+type EnrollResult struct {
+	OK      bool
+	Message string
+}
+
+// AccessCodeShape validates an enrollment code before any host action. It mirrors
+// the wire format instead of duplicating the codec: rejecting anything else stops
+// a page from smuggling extra arguments into the child process.
+func AccessCodeShape(code string) bool {
+	if len(code) < 12 || len(code) > 512 || !strings.HasPrefix(code, "HU1-") {
+		return false
+	}
+	for _, r := range code {
+		switch {
+		case r >= '0' && r <= '9':
+		case r >= 'A' && r <= 'Z':
+		case r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (c DesktopConfig) validate() error {

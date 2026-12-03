@@ -13,7 +13,8 @@ func desktopBootstrap(origin string) string {
  const post=(name)=>window.chrome.webview.postMessage('hufu:window:'+name);
  window.bootPrefs=Object.freeze({web:false,desktopBridge:true});
  const external=(raw)=>{try{const u=new URL(raw,location.href);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.origin===origin)return false;window.chrome.webview.postMessage('hufu:external:'+u.href);return true;}catch{return false;}};
- window.hufuDesktop=Object.freeze({minimise:()=>post('minimise'),minimize:()=>post('minimise'),toggleMaximise:()=>post('maximise'),close:()=>post('close'),openExternal:external});
+ const enroll=(code)=>{if(typeof code!=='string'||!/^HU1-[0-9A-Z-]{8,}$/.test(code))return false;window.chrome.webview.postMessage('hufu:enroll:'+code);return true;};
+ window.hufuDesktop=Object.freeze({minimise:()=>post('minimise'),minimize:()=>post('minimise'),toggleMaximise:()=>post('maximise'),close:()=>post('close'),openExternal:external,enroll:enroll});
  // Best-effort external-link routing; Wails does not expose cancellable navigation.
  document.addEventListener('click',event=>{const a=event.target.closest&&event.target.closest('a[href]');if(a&&external(a.href)){event.preventDefault();event.stopImmediatePropagation();}},true);
  const nativeOpen=window.open.bind(window);
