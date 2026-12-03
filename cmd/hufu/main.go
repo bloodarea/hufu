@@ -55,7 +55,7 @@ func newRootWithDependencies(deps clientDependencies) *cobra.Command {
 	root.PersistentFlags().StringVar(&cfg.server, "server", os.Getenv("HUFU_SERVER"), "server host:port (or HUFU_SERVER)")
 	root.PersistentFlags().DurationVar(&cfg.timeout, "timeout", 15*time.Second, "connection and control request timeout")
 	root.PersistentFlags().BoolVar(&cfg.pinOnly, "spki-pin-only", false, "explicitly allow a hostname mismatch with a verified SPKI pin")
-	root.AddCommand(newTrustCommand(&cfg.dataDir), newBindCommand(cfg), newStatusCommand(cfg), newExecCommand(cfg), newGitHelperCommand(cfg))
+	root.AddCommand(newConnectCommand(cfg), newTrustCommand(&cfg.dataDir), newBindCommand(cfg), newStatusCommand(cfg), newExecCommand(cfg), newGitHelperCommand(cfg))
 	return root
 }
 
