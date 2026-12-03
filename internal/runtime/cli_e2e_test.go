@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/bloodarea/hufu/internal/identity"
 	"github.com/bloodarea/hufu/internal/protocol"
+	"github.com/bloodarea/hufu/internal/secret"
 	"github.com/bloodarea/hufu/internal/store/sqlite"
 	"github.com/bloodarea/hufu/internal/testutil"
 	"github.com/bloodarea/hufu/internal/tunnel"
@@ -215,6 +217,9 @@ func TestRealCLIBindApproveAndProxy(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO providers(id,name,kind,base_url,config_json,created_at,updated_at) VALUES('cli-npm','cli-npm','registry',?,'{"allow_private_network":true}',0,0)`, npmUpstream.URL); err != nil {
 		t.Fatal(err)
 	}
+	// A provider without a stored credential is refused by the proxy, so the row
+	// must carry the same envelope the admin write path produces.
+	seedProviderCredential(t, db, "cli-npm", `{"token":"synthetic-e2e-npm-token"}`, env)
 	if _, err := db.Exec(`INSERT INTO policies(id,device_id,provider_id,resource_pattern,actions_json,route_mode,created_at,updated_at) VALUES('cli-npm-policy',?,'cli-npm','@ctldisp/pkg','["npm:install"]','proxy',0,0)`, deviceID); err != nil {
 		t.Fatal(err)
 	}
@@ -237,6 +242,7 @@ func TestRealCLIBindApproveAndProxy(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO providers(id,name,kind,base_url,config_json,created_at,updated_at) VALUES('cli-git','cli-git','genericgit',?,'{"allow_private_network":true}',0,0)`, gitUpstream.URL); err != nil {
 		t.Fatal(err)
 	}
+	seedProviderCredential(t, db, "cli-git", `{"token":"synthetic-e2e-git-pat"}`, env)
 	if _, err := db.Exec(`INSERT INTO policies(id,device_id,provider_id,resource_pattern,actions_json,route_mode,created_at,updated_at) VALUES('cli-git-policy',?,'cli-git','acme/demo','["git:pull"]','proxy',0,0)`, deviceID); err != nil {
 		t.Fatal(err)
 	}
@@ -246,4 +252,37 @@ func TestRealCLIBindApproveAndProxy(t *testing.T) {
 	}
 	t.Logf("PROXY EVIDENCE: git upstream_requests=%d via registered server origin and C4 Proxy Stream", gitHits.Load())
 	t.Log("RESULT: real binary bind/approve active; same identity Ping rejected before approval and successful after; npm+git proxy verified")
+}
+
+// seedProviderCredential writes the envelope the admin API would produce, using
+// the same AAD and KEK version the decrypt path expects. The external hufud
+// process owns the live database, so the test stamps the row directly instead of
+// calling the admin API (which would need a provisioned administrator).
+func seedProviderCredential(t *testing.T, db *sql.DB, id, plaintext string, env []string) {
+	t.Helper()
+	var kek string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "HUFU_KEK=") {
+			kek = strings.TrimPrefix(kv, "HUFU_KEK=")
+		}
+	}
+	if kek == "" {
+		t.Fatal("HUFU_KEK missing from the e2e environment")
+	}
+	raw, err := base64.StdEncoding.DecodeString(kek)
+	if err != nil || len(raw) != secret.KEKSize {
+		t.Fatalf("synthetic KEK length %d", len(raw))
+	}
+	aad, err := secret.NewAAD(secret.TableProviders, secret.RecordID(id), secret.PrincipalID(id), "credential", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope, err := secret.Encrypt(context.Background(), testKeys{key: raw}, aad, []byte(plaintext))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE providers SET secrets_ciphertext=?,secrets_nonce=?,dek_wrapped=?,dek_wrapped_nonce=?,kek_version=?,crypto_version=? WHERE id=?`,
+		envelope.Ciphertext, envelope.Nonce, envelope.WrappedDEK, envelope.WrappedDEKNonce, envelope.KEKVersion, envelope.CryptoVersion, id); err != nil {
+		t.Fatal(err)
+	}
 }

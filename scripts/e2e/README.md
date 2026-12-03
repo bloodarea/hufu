@@ -1,16 +1,24 @@
 # 真实 hufud 端到端复验
 
-本目录提供统一入口 `run-all.mjs`，以及它调度的两个套件：M3-04 的浏览器/Web 版 E2E，与 Windows 桌面版业务闭环复验。
+本目录提供统一入口 `run-all.mjs`，以及它调度的三个套件：浏览器/Web 版 E2E、Windows 桌面版业务闭环、以及 CLI/Git/npm/短票的真实链路 E2E。
+
+| 套件 | 覆盖 | 断言 |
+| --- | --- | --- |
+| `web` | M3-04 (a)-(e)：SPKI 复制、零明文回显、UI 审批、只读策略、SSE 实时审计 | 7 |
+| `desktop` | 桌面壳渲染、登录、控制台建上游、CLI 接入、最小权限、代理、审计链 | 31 |
+| `cli` | `admin init` 引导、npm 代理、Git 代理、GitHub App 短票直连 | 3 个 Go 测试 |
 
 ## 统一入口
 
 ```bash
 node scripts/e2e/run-all.mjs                 # 运行全部套件
+node scripts/e2e/run-all.mjs --only=web       # 只跑 Web 套件
 node scripts/e2e/run-all.mjs --only=desktop  # 只跑桌面套件
+node scripts/e2e/run-all.mjs --only=cli      # 只跑 CLI/Git/npm 套件
 node scripts/e2e/run-all.mjs --offline        # 跳过依赖公网出口的代理证明
 ```
 
-统一入口先把两个套件需要的全部 Go 目标各编译一次（`hufud`、`hufud-desktop`、`hufu`、`m3-driver`），再通过 `HUFU_E2E_SHARED_BIN` 把这些产物交给各套件复用，因此一套完整复验只付一次编译成本。各套件仍然各自建立独立的部署状态与证据目录，互不影响。
+统一入口先把各套件需要的全部 Go 目标各编译一次（`hufud`、`hufud-desktop`、`hufu`、`m3-driver`），再通过 `HUFU_E2E_SHARED_BIN` 把这些产物交给各套件复用，因此一套完整复验只付一次编译成本。各套件仍然各自建立独立的部署状态与证据目录，互不影响。
 
 聚合回执写入 `docs/internal/e2e-all/run-<UTC时间>/`，包含每个套件的结果、断言计数、耗时、证据路径，以及本次实际编译的二进制与其 SHA-256。退出码 0 表示全部通过，2 表示至少一个套件失败——失败套件的日志同时落盘为 `suite-<name>.log`。
 

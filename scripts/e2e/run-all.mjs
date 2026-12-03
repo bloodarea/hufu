@@ -29,6 +29,11 @@ const SUITES = {
     script: 'scripts/e2e/desktop-loop-e2e.mjs',
     binaries: ['server', 'desktop', 'cli'],
   },
+  cli: {
+    label: 'CLI/Git/npm 真实链路与短票 opt-in Go E2E',
+    goTests: true,
+    binaries: [],
+  },
 };
 
 const args = process.argv.slice(2);
@@ -57,9 +62,18 @@ async function runSuite(name) {
   const spec = SUITES[name];
   const started = Date.now();
   say(`SUITE ${name}: START (${spec.label})`);
-  const child = spawn(process.execPath, [path.join(repoRoot, spec.script)], {
+  // The Go E2E suite drives real binaries through its own opt-in tests, so it is
+  // invoked as `go test` instead of a node script.
+  const argv = spec.goTests
+    ? ['test', '-count=1', '-timeout=840s', '-v', './internal/runtime/', '-run', 'TestRealCLI']
+    : [path.join(repoRoot, spec.script)];
+  const command = spec.goTests ? 'go' : process.execPath;
+  const child = spawn(command, argv, {
     cwd: repoRoot,
-    env: {...process.env, HUFU_E2E_SHARED_BIN: binDir, ...(offline ? {HUFU_E2E_OFFLINE: '1'} : {})},
+    env: {...process.env, HUFU_E2E_SHARED_BIN: binDir,
+      // The Go suite gates itself behind this opt-in flag; set it only there.
+      ...(spec.goTests ? {HUFU_RUN_CLI_E2E: '1'} : {}),
+      ...(offline ? {HUFU_E2E_OFFLINE: '1'} : {})},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -70,6 +84,23 @@ async function runSuite(name) {
 
   // The suite writes its own receipt; locate it from the reported evidence path
   // so the aggregate points at real artefacts rather than a copy.
+  // go test has no receipt file; its verbose output is the evidence.
+  if (spec.goTests) {
+    const verdictLine = /--- FAIL:/.test(output) ? 'FAIL' : (/- PASS:/.test(output) ? 'PASS' : 'FAIL');
+    const passedTests = (output.match(/--- PASS:/g) || []).length;
+    say(`SUITE ${name}: ${code === 0 && verdictLine === 'PASS' ? 'PASS' : 'FAIL'} (exit ${code}, ${elapsed} ms, ${passedTests} Go test(s))`);
+    fs.writeFileSync(path.join(evidenceDir, `suite-${name}.log`), output);
+    return {
+      suite: name,
+      label: spec.label,
+      script: 'go test ./internal/runtime/ -run TestRealCLI',
+      verdict: code === 0 && verdictLine === 'PASS' ? 'PASS' : 'FAIL',
+      exit_code: code,
+      elapsed_ms: elapsed,
+      evidence: '',
+      assertions: {passed: passedTests, failed: (output.match(/--- FAIL:/g) || []).length},
+    };
+  }
   const evidenceMatch = output.match(/evidence=([^\s;]+)/);
   const suiteEvidence = evidenceMatch ? evidenceMatch[1] : '';
   let receipt = null;
