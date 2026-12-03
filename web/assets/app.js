@@ -79,6 +79,13 @@ function gateway(data) {
   const safeHost = /^(?:[a-z0-9.-]+|\[[a-f0-9:]+\]):\d{1,5}$/i.test(tunnel);
   text('trustCommand', safePin && safeHost ? `hufu trust add --server ${tunnel} --pin ${pin}` : '');
   $('trustSnippet').hidden = !(safePin && safeHost); $('copyTrust').disabled = !(safePin && safeHost);
+  // The access code is the one-command replacement for the trust+bind pair. It is
+  // validated before display so a malformed value cannot be copied and pasted.
+  const code = typeof g.access_code === 'string' ? g.access_code : '';
+  const safeCode = /^HU1-[0-9A-Z-]{8,}$/.test(code);
+  text('accessCode', safeCode ? code : '未提供');
+  text('accessCommand', safeCode ? `hufu connect ${code}` : '');
+  $('accessSnippet').hidden = !safeCode; $('copyAccessCode').disabled = !safeCode;
   text('networkOrigin', origin); text('networkTunnel', tunnel);
   const m = data?.metrics ?? data ?? {};
   for (const [id, keys] of Object.entries({ metricDevices: ['active_devices'], metricPending: ['pending_requests', 'pending_devices'], metricCredentials: ['active_credentials'], metricAllow: ['today_allow'], metricDeny: ['today_deny'] })) text(id, keys.map(k => m[k]).find(v => v !== undefined) ?? '—');
@@ -318,6 +325,7 @@ $('highContrast').addEventListener('change', e => setAccessibility('contrast', e
 $('reducedMotion').addEventListener('change', e => setAccessibility('motion', e.target.checked));
 $('sideGateway').addEventListener('click', () => navigate('overview'));
 $('copyTrust').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('trustCommand').textContent); toast('已复制公钥信任命令'); }));
+$('copyAccessCode').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('accessCommand').textContent); toast('已复制接入命令'); }));
 $('copyAdminSpki').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('adminSpkiFingerprint').textContent); toast('已复制管理入口证书指纹'); }));
 $('killToggle').addEventListener('click', () => confirmAction(state.kill ? '确认解除全局熔断' : '确认开启全局熔断', state.kill ? '解除后新授权和代理请求将恢复，仍需满足设备状态和显式 ACL。' : '将立即阻断所有新授权并中断活跃代理流。管理入口保持可用。', '/kill-switch', 'PUT', { enabled: !state.kill }, true, loadOverview));
 $('refreshDevices').addEventListener('click', () => safely(loadDevices)); $('deviceSearch').addEventListener('input', renderDevices);

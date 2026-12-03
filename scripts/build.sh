@@ -70,4 +70,6 @@ for f in "$OUT"/*"$EXT"; do
 done
 
 say ""
-say "next steps are in docs/quickstart.md; run 'hufud admin init' first."
+say "desktop: launch bin/$OS-$ARCH/hufud-desktop$EXT — a fresh data directory provisions its own administrator."
+say "web:     launch hufud serve --web, then run 'hufud admin init' to create the administrator."
+say "next steps are in docs/build-and-run.md."

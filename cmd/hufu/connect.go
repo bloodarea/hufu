@@ -59,7 +59,7 @@ func newConnectCommand(cfg *clientConfig) *cobra.Command {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(),
-				"已固定服务器指纹：%s\n地址：%s\n绑定短码：%s\n下一步：请在服务端桌面端批准该设备（或在本机执行 hufud admin device approve %s）\n审批后自检：hufu status --server %s --connect\n",
+				"服务器：%s\n已固定指纹：%s\n绑定短码：%s\n下一步：请在服务端桌面端批准该设备（或在本机执行 hufud admin device approve %s）\n审批后自检：hufu status --server %s --connect\n",
 				result.Server, result.Pin, result.Code, result.Code, result.Server)
 			return err
 		},

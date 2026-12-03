@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bloodarea/hufu/internal/audit"
+	"github.com/bloodarea/hufu/internal/tunnel"
 )
 
 type adminAPIError struct {
@@ -92,6 +93,11 @@ type adminGatewayView struct {
 	AdminOrigin          string `json:"admin_origin"`
 	SPKIFingerprint      string `json:"spki_fingerprint"`
 	AdminSPKIFingerprint string `json:"admin_spki_fingerprint"`
+	// AccessCode packs the tunnel address and SPKI pin into the single value
+	// `hufu connect` accepts. It is an out-of-band trust root: shown here for
+	// the operator to transcribe or scan, never sent over the network and never
+	// derived from an incoming connection.
+	AccessCode string `json:"access_code"`
 }
 type adminMetricsView struct {
 	ActiveDevices     int `json:"active_devices"`
@@ -133,5 +139,16 @@ func (r *Runtime) getOverview(w http.ResponseWriter, req *http.Request) {
 		Gateway adminGatewayView `json:"gateway"`
 		Metrics adminMetricsView `json:"metrics"`
 	}{
-		adminGatewayView{status, r.tunnelAddr, r.adminURL, pin, r.fingerprint}, m})
+		adminGatewayView{status, r.tunnelAddr, r.adminURL, pin, r.fingerprint, r.accessCode(pin)}, m})
+}
+
+// accessCode renders the enrollment code for the current tunnel address and pin.
+// An encoding failure is reported as an empty value rather than a wrong code,
+// because a malformed code would be transcribed and then rejected at connect time.
+func (r *Runtime) accessCode(tunnelPin string) string {
+	code, err := tunnel.EncodeConnectCode(r.tunnelAddr, tunnelPin)
+	if err != nil {
+		return ""
+	}
+	return code
 }
