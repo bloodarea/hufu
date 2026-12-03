@@ -84,7 +84,15 @@ node scripts/e2e/desktop-loop-e2e.mjs
 | `HUFU_E2E_PACKAGE` | 受管 scoped 包（默认 `@types/node`） |
 | `HUFU_E2E_SCOPE` | 桥接 scope，默认取自包自身的 scope |
 | `HUFU_E2E_REGISTRY` | 上游 registry（默认 `https://registry.npmjs.org/`） |
+| `HUFU_E2E_OFFLINE` | 设为 `1` 时跳过依赖公网出口的代理证明；初始化、登录、设备接入、最小权限等本地断言照常执行，并在回执中明确标注代理路径未被验证 |
 
 每轮生成独立证据目录，含 4 张实机截图、`receipt.json`/`receipt.log`、`desktop.log`、`audit-raw.json`，以及被保留的部署数据库（便于从真实台账行诊断失败）。退出码 0 表示 34 项断言全部通过；2 表示存在失败项。
 
 桌面壳默认不开启调试端口；只有显式设置 `HUFU_DESKTOP_DEBUG_PORT` 时才会附加 `--remote-debugging-port`，普通的 SPKI 固定行为不受影响。
+
+## 复验脚本自身的负向验证
+
+复验脚本的价值取决于它是否会如实失败。以下两条负向自测已人工执行并确认：
+
+- **无 scope 的包必须被拒绝**：`HUFU_E2E_PACKAGE=left-pad node scripts/e2e/desktop-loop-e2e.mjs` 直接以非零退出，提示该包不在受管 scope 内——否则 npm 会直连公网 registry，代理完全不被使用而断言仍可能通过。
+- **错误 TOTP 必须导致失败**：把登录动态码替换为 `000000` 后，脚本报告 `FAIL: timed out waiting for desktop login to complete` 与 `RESULT FAIL`，不会误报通过。

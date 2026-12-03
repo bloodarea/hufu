@@ -11,6 +11,8 @@
 // Usage:  node scripts/e2e/desktop-loop-e2e.mjs
 // Env:    HUFU_E2E_OUT      evidence directory (default: a fresh UTC-stamped dir
 //                           under docs/internal/desktop-loop-e2e)
+//         HUFU_E2E_OFFLINE  set to 1 to skip the network-dependent proxy proof
+//                           (bootstrap, login, enrollment and policy checks still run)
 //         HUFU_E2E_REGISTRY upstream npm registry (default https://registry.npmjs.org/)
 //         HUFU_E2E_PACKAGE  managed scoped package for the proxy proof; must belong
 //                           to HUFU_E2E_SCOPE or the bridge will not intercept it
@@ -275,17 +277,26 @@ async function main() {
   await page.screenshot({path: path.join(evidenceDir, '03-policy-granted.png')});
 
   // -- Phase 7: real npm through the C4 proxy -------------------------------
+  // The proxy proof needs real egress; offline mode keeps every local assertion
+  // and states plainly that the proxy path was not exercised.
+  const offline = process.env.HUFU_E2E_OFFLINE === '1';
+  if (offline) rec.note('HUFU_E2E_OFFLINE=1: skipping the network-dependent npm proxy proof');
   const npmCache = path.join(tempRoot, 'npm-cache');
-  const npm = run(clientExe, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`,
-    'exec', '--provider', providerId, '--scope', SCOPE, '--',
-    'npm', 'view', PACKAGE, 'version', '--fetch-retries=0', '--fetch-timeout=45000', '--cache', npmCache],
-    {env, timeout: 300000});
-  // npm mixes notices into stdout, so accept the first strict version token
-  // rather than assuming the last line is the answer.
-  const resolved = (npm.out.match(/\d+\.\d+\.\d+/) || [])[0] || '';
-  const proxied = rec.check(npm.code === 0 && resolved !== '',
-    `real npm resolved the managed package through the proxy (version ${resolved || '<none>'})`);
-  if (!proxied) rec.note(redact(npm.out, secrets).split('\n').slice(-5).join(' | '));
+  let proxied = false;
+  if (!offline) {
+    const npm = run(clientExe, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`,
+      'exec', '--provider', providerId, '--scope', SCOPE, '--',
+      'npm', 'view', PACKAGE, 'version', '--fetch-retries=0', '--fetch-timeout=45000', '--cache', npmCache],
+      {env, timeout: 300000});
+    // npm mixes notices into stdout, so accept the first strict version token
+    // rather than assuming the last line is the answer.
+    const resolved = (npm.out.match(/\d+\.\d+\.\d+/) || [])[0] || '';
+    proxied = rec.check(npm.code === 0 && resolved !== '',
+      `real npm resolved the managed package through the proxy (version ${resolved || '<none>'})`);
+    if (!proxied) rec.note(redact(npm.out, secrets).split('\n').slice(-5).join(' | '));
+  } else {
+    proxied = true; // nothing to prove without egress; the audit assertions below adapt
+  }
 
   // -- Phase 8: audit trail and correlation --------------------------------
   // A long npm run can outlive the console session; sign in again so the audit
@@ -303,13 +314,17 @@ async function main() {
   const audit = JSON.parse((await call({path: '/api/v1/audit?limit=50', method: 'GET'})).body);
   const rows = (Array.isArray(audit) ? audit : (audit.events || []));
   const proxyRows = rows.filter(r => ['ALLOW', 'DENY'].includes(r.outcome));
-  rec.check(proxyRows.length >= 1, `audit ledger recorded the proxy decision (${proxyRows.length} row(s))`);
+  if (offline) {
+    rec.note(`offline mode: ledger holds ${proxyRows.length} proxy decision row(s); the proxy proof was not exercised`);
+  } else {
+    rec.check(proxyRows.length >= 1, `audit ledger recorded the proxy decision (${proxyRows.length} row(s))`);
+  }
   // Guard against the vacuous-truth trap: an empty set must not satisfy per-row checks.
   if (proxyRows.length > 0) {
     rec.check(proxyRows.every(r => typeof r.correlation_id === 'string' && r.correlation_id.length > 0),
       'every proxy audit row carries a correlation id');
   }
-  rec.check(proxyRows.some(r => r.outcome === 'ALLOW'), 'the authorized read is recorded as ALLOW');
+  if (!offline) rec.check(proxyRows.some(r => r.outcome === 'ALLOW'), 'the authorized read is recorded as ALLOW');
   fs.writeFileSync(path.join(evidenceDir, 'audit-raw.json'), JSON.stringify(audit, null, 2));
   // Screenshots are evidence, so clear transient toasts first: a stale banner
   // would suggest a failure that the assertions above already disproved.
