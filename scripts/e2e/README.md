@@ -1,4 +1,6 @@
-# M3-04 真实 hufud 浏览器 E2E
+# 真实 hufud 端到端复验
+
+本目录包含两个互相独立的复验入口：M3-04 的浏览器/Web 版 E2E，以及 Windows 桌面版业务闭环复验。
 
 此目录只包含测试驱动，不替换 hufud、Admin API、认证、SQLite、mTLS、C4、ACL 或审计总线。执行命令会从当前工作树构建真实二进制，因此并行源码修改应先稳定再作最终验收。
 
@@ -51,3 +53,38 @@ node scripts/e2e/recover-cleanup.mjs <本轮精确临时目录> <证据目录/re
 - [真实 C4 / 临时管理员测试驱动](./m3-04-driver.go)
 - [外部取消后的清理核对工具](./recover-cleanup.mjs)
 - [验收证据与报告](../../docs/internal/m3-04-e2e/)
+
+## Windows 桌面版业务闭环复验
+
+`desktop-loop-e2e.mjs` 用一条命令从零复验桌面版是否真的可用。它不依赖任何预置状态，也不替换任何产品逻辑：所有状态变更都经由产品自身的 HTTP API、CLI 或界面，所有断言都读回产品真实状态。
+
+```bash
+node scripts/e2e/desktop-loop-e2e.mjs
+```
+
+流程：
+
+1. 构建 `hufud`（`nogui`）、`hufu` CLI 与 Windows 桌面壳三个真实二进制。
+2. 用 `hufud admin init` 在全新数据目录创建管理员，读取它打印一次的 TOTP 种子。
+3. 启动真实 Wails + WebView2 桌面壳，并开启 `HUFU_DESKTOP_DEBUG_PORT` 可选 CDP 端口。
+4. 通过 CDP 驱动真实窗口：校验窗口标题与 Admin HTTPS、用密码 + TOTP 登录、确认已连接。
+5. 在控制台创建上游 Provider、执行 step-up、确认凭据从不回显。
+6. CLI `trust add`（带外 SPKI 固定）→ `bind` → 服务端 `admin device approve` → `status --connect`。
+7. 授予最小权限（仅 `npm:install`），确认未隐含 `npm:publish`。
+8. 用真实 `npm` 经 C4 代理解析受管包，并从审计台账确认 ALLOW 行与 correlation id。
+9. 尝试另行申请 publish 权限，确认原只读授权未被扩张。
+
+**受管包必须属于所声明的 scope**：桥接只接管 `<scope>/<pkg>` 形式的请求，无 scope 的包会被 npm 直连公共 registry 而完全绕过代理——那样即使断言通过也不能证明代理生效。脚本会在启动时校验这一配对并直接拒绝运行。
+
+可用环境变量：
+
+| 变量 | 作用 |
+| --- | --- |
+| `HUFU_E2E_OUT` | 证据目录（默认在 `docs/internal/desktop-loop-e2e/` 下按 UTC 新建） |
+| `HUFU_E2E_PACKAGE` | 受管 scoped 包（默认 `@types/node`） |
+| `HUFU_E2E_SCOPE` | 桥接 scope，默认取自包自身的 scope |
+| `HUFU_E2E_REGISTRY` | 上游 registry（默认 `https://registry.npmjs.org/`） |
+
+每轮生成独立证据目录，含 4 张实机截图、`receipt.json`/`receipt.log`、`desktop.log`、`audit-raw.json`，以及被保留的部署数据库（便于从真实台账行诊断失败）。退出码 0 表示 34 项断言全部通过；2 表示存在失败项。
+
+桌面壳默认不开启调试端口；只有显式设置 `HUFU_DESKTOP_DEBUG_PORT` 时才会附加 `--remote-debugging-port`，普通的 SPKI 固定行为不受影响。
