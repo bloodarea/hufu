@@ -105,6 +105,22 @@ func runDesktop(cfg DesktopConfig, profile string) error {
 				openDesktopExternal(strings.TrimPrefix(message, "hufu:external:"), cfg.origin())
 				return
 			}
+			if message == "hufu:cli:choose" {
+				// The page asks the host to open a file dialog. The host validates the
+				// selection and reports the result back; the page never supplies a path.
+				go func() {
+					if cfg.ChooseCLI == nil {
+						return
+					}
+					path, notice := cfg.ChooseCLI()
+					payload, err := json.Marshal(map[string]any{"path": path, "message": notice})
+					if err != nil || shell.window == nil {
+						return
+					}
+					shell.window.ExecJS("window.dispatchEvent(new CustomEvent('hufu:cli-path',{detail:" + string(payload) + "}))")
+				}()
+				return
+			}
 			if strings.HasPrefix(message, "hufu:enroll:") {
 				// The page asks the host to run the sibling CLI with the code the
 				// server itself produced. The payload is parsed and validated here;

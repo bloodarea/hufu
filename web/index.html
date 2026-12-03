@@ -74,8 +74,8 @@
           <div class="gw-detail"><span class="detail-label">管理入口证书指纹（浏览器）</span><code class="copyable fingerprint" id="adminSpkiFingerprint">未提供</code><button type="button" class="text copy-button" id="copyAdminSpki" disabled>复制管理入口指纹</button></div>
           <div class="gw-detail"><span class="detail-label">客户端信任指纹（hufu trust add 用）</span><code class="copyable fingerprint" id="spkiFingerprint">未提供</code><button type="button" class="text copy-button" id="copyTrust" disabled>复制信任命令</button></div>
           <div class="snip-wrap" id="trustSnippet" hidden><code class="copyable" id="trustCommand"></code><span>仅包含公钥指纹，可粘贴到受信任客户端</span></div>
-          <div class="gw-detail"><span class="detail-label">接入码（在客户端执行 hufu connect &lt;接入码&gt;）</span><code class="copyable fingerprint" id="accessCode">未提供</code><button type="button" class="text copy-button" id="copyAccessCode" disabled>复制接入码</button><button type="button" class="text copy-button" id="enrollLocal" disabled>本机接入</button></div>
-          <div class="snip-wrap" id="accessSnippet" hidden><code class="copyable" id="accessCommand"></code><span>接入码是带外信任根：请在本机抄录或扫码，不要经网络传输</span><span id="enrollStatus" hidden></span></div>
+          <div class="gw-detail"><span class="detail-label">接入码（在客户端执行 hufu connect &lt;接入码&gt;）</span><code class="copyable fingerprint" id="accessCode">未提供</code><button type="button" class="text copy-button" id="copyAccessCode" disabled>复制接入码</button><button type="button" class="text copy-button" id="enrollLocal" disabled>本机接入</button><button type="button" class="text copy-button" id="chooseCli" disabled>选择 CLI 路径</button></div>
+          <div class="snip-wrap" id="accessSnippet" hidden><code class="copyable" id="accessCommand"></code><span>接入码是带外信任根：请在本机抄录或扫码，不要经网络传输</span><span id="enrollStatus" hidden></span><span id="cliPathState" hidden></span></div>
         </div>
       </section>
       <section class="led-strip" id="overviewMetrics" aria-label="网关指标">

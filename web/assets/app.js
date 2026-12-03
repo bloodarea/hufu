@@ -328,7 +328,24 @@ $('copyTrust').addEventListener('click', () => safely(async () => { await naviga
 $('copyAccessCode').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('accessCommand').textContent); toast('已复制接入命令'); }));
 // One-click local enrollment. Only the native desktop host implements this, so
 // the button stays disabled in a browser where no host can run the CLI.
-if (typeof window.chrome?.webview?.postMessage === 'function') $('enrollLocal').disabled = false;
+if (typeof window.chrome?.webview?.postMessage === 'function') { $('enrollLocal').disabled = false; $('chooseCli').disabled = false; }
+// The operator can point the desktop at a CLI installed elsewhere; the host opens
+// the file dialog and validates the selection, so the page never supplies a path.
+$('chooseCli').addEventListener('click', () => {
+  window.chrome.webview.postMessage('hufu:cli:choose');
+  const state = $('cliPathState'); state.hidden = false; text('cliPathState', '正在打开文件对话框…');
+});
+window.addEventListener('hufu:cli-path', event => {
+  const detail = event?.detail;
+  if (!detail || typeof detail !== 'object') return;
+  const state = $('cliPathState'); state.hidden = false;
+  if (typeof detail.path === 'string' && detail.path) {
+    text('cliPathState', '当前 CLI：' + detail.path);
+    toast(typeof detail.message === 'string' && detail.message ? detail.message : '已保存 CLI 路径');
+  } else {
+    text('cliPathState', typeof detail.message === 'string' ? detail.message : '未选择');
+  }
+});
 $('enrollLocal').addEventListener('click', () => {
   const code = $('accessCode').textContent;
   if (!/^HU1-[0-9A-Z-]{8,}$/.test(code)) return;

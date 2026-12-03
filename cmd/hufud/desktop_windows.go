@@ -23,10 +23,23 @@ func runDesktopOrWeb(ctx context.Context, service *runtime.Runtime) error {
 	// access code into a terminal. Only the sibling hufu binary is ever run, with
 	// connect and the code the server itself produced.
 	var gate enrollment
-	cliPath := locateCLI()
+	// The console must show the executable enrollment will actually use, so it
+	// reflects a later operator choice instead of the value present at startup.
+	cfg.CLIPath = func() string { return resolveCLI(ctx, service) }
+	cfg.ChooseCLI = func() (string, string) {
+		path, notice := promptForCLI()
+		if path == "" {
+			return "", notice
+		}
+		if err := saveCLIPath(ctx, service, path); err != nil {
+			return "", "无法保存该路径：" + err.Error()
+		}
+		return path, "已保存，后续接入将使用该文件"
+	}
 	cfg.Enroll = func(code string) gui.EnrollResult {
+		cliPath := resolveCLI(ctx, service)
 		if cliPath == "" {
-			return gui.EnrollResult{Message: "本机未找到 hufu 命令行工具，请手动复制接入码后在终端执行"}
+			return gui.EnrollResult{Message: "本机未找到 hufu 命令行工具，请在设置中选择其路径，或手动复制接入码"}
 		}
 		result := gate.start(func() enrollmentResult {
 			return enrollViaCLI(ctx, cliPath, code, "")

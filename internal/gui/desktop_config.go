@@ -38,6 +38,13 @@ type DesktopConfig struct {
 	// supplies. It is injected by the desktop executable so this package never
 	// decides which program to run; nil disables the feature entirely.
 	Enroll func(code string) EnrollResult
+	// ChooseCLI, when set, opens a file dialog and returns the validated path plus
+	// a message when the choice failed. It exists so the operator can point the
+	// desktop at a CLI installed somewhere other than beside this executable.
+	ChooseCLI func() (path string, message string)
+	// CLIPath, when set, reports the executable that enrollment will use, so the
+	// console can show it instead of guessing.
+	CLIPath func() string
 }
 
 // EnrollResult is the code-free outcome the console displays.
