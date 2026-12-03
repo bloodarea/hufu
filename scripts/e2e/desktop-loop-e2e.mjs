@@ -137,15 +137,29 @@ async function main() {
   for (const key of Object.keys(env)) if (key.startsWith('HUFU_') && !['HUFU_KEK','HUFU_DATA_DIR','HUFU_IDENTITY_FILE','HUFU_IDENTITY_PASSPHRASE'].includes(key)) delete env[key];
 
   // -- Phase 1: build the shipped binaries -----------------------------------
-  const serverExe = path.join(tempRoot, 'hufud.exe');
-  const clientExe = path.join(tempRoot, 'hufu.exe');
-  const desktopExe = path.join(tempRoot, 'hufud-desktop.exe');
-  if (!rec.check(run('go', ['build', '-tags', 'nogui', '-o', serverExe, './cmd/hufud']).code === 0, 'built hufud (nogui)')) return;
-  if (!rec.check(run('go', ['build', '-o', clientExe, './cmd/hufu']).code === 0, 'built hufu CLI')) return;
-  if (!rec.check(run('go', ['build', '-o', desktopExe, './cmd/hufud']).code === 0, 'built Windows desktop shell')) return;
+  // The unified runner may hand over binaries it already compiled; otherwise
+  // this suite builds everything it needs on its own.
+  const sharedBin = process.env.HUFU_E2E_SHARED_BIN || '';
+  const shared = file => {
+    if (!sharedBin) return null;
+    const candidate = path.join(sharedBin, file);
+    return fs.existsSync(candidate) ? candidate : null;
+  };
+  const exeName = base => base + (process.platform === 'win32' ? '.exe' : '');
+  const serverExe = shared(exeName('hufud'));
+  const clientExe = shared(exeName('hufu'));
+  const desktopExe = shared(exeName('hufud-desktop'));
+  if (!serverExe && !rec.check(run('go', ['build', '-tags', 'nogui', '-o', exeName('hufud'), './cmd/hufud']).code === 0, 'built hufud (nogui)')) return;
+  if (!clientExe && !rec.check(run('go', ['build', '-o', exeName('hufu'), './cmd/hufu']).code === 0, 'built hufu CLI')) return;
+  if (!desktopExe && !rec.check(run('go', ['build', '-o', exeName('hufud-desktop'), './cmd/hufud']).code === 0, 'built Windows desktop shell')) return;
+
+  const resolvedServer = serverExe || path.join(tempRoot, exeName('hufud'));
+  const resolvedClient = clientExe || path.join(tempRoot, exeName('hufu'));
+  const resolvedDesktop = desktopExe || path.join(tempRoot, exeName('hufud-desktop'));
+  rec.note(`binaries: server=${sharedBin ? 'shared' : 'built'} client=${sharedBin ? 'shared' : 'built'} desktop=${sharedBin ? 'shared' : 'built'}`);
 
   // -- Phase 2: bootstrap a fresh deployment through the shipped command -----
-  const init = spawnSync(serverExe, ['admin', 'init', '--username', ADMIN_USER, '--data-dir', dataDir],
+  const init = spawnSync(resolvedServer, ['admin', 'init', '--username', ADMIN_USER, '--data-dir', dataDir],
     {input: ADMIN_PASSWORD + '\n', cwd: repoRoot, env, encoding: 'utf8', timeout: 90000});
   const initOut = redact((init.stdout || '') + (init.stderr || ''), secrets);
   fs.writeFileSync(path.join(evidenceDir, 'admin-init.log'), initOut);
@@ -160,7 +174,7 @@ async function main() {
   const cdpPort = await freePort();
   const adminPort = await freePort();
   const tunnelPort = await freePort();
-  server = spawn(desktopExe, ['serve', '--data-dir', dataDir,
+  server = spawn(resolvedDesktop, ['serve', '--data-dir', dataDir,
     '--admin-listen', `127.0.0.1:${adminPort}`, '--tunnel-listen', `127.0.0.1:${tunnelPort}`],
     {cwd: repoRoot, env: {...env, HUFU_DESKTOP_DEBUG_PORT: String(cdpPort)}, stdio: ['ignore', 'pipe', 'pipe']});
   cleanup.push(() => { try { server.kill(); } catch {} });
@@ -243,18 +257,18 @@ async function main() {
   await page.screenshot({path: path.join(evidenceDir, '02-provider-created.png')});
 
   // -- Phase 5: CLI enrollment against the same deployment ------------------
-  const trust = run(clientExe, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`,
+  const trust = run(resolvedClient, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`,
     'trust', 'add', '--server', `127.0.0.1:${tunnelPort}`, '--pin', spki, '--json'], {env});
   rec.check(trust.code === 0 && /"trusted":\s*true/.test(trust.out), 'CLI pinned the tunnel SPKI out of band');
 
-  const bind = run(clientExe, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`, 'bind', '--json'], {env});
+  const bind = run(resolvedClient, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`, 'bind', '--json'], {env});
   const binding = JSON.parse(bind.out.slice(bind.out.indexOf('{')));
   rec.check(bind.code === 0 && /^\d{8}$/.test(binding.code), `CLI issued a one-time bind code (${binding.code})`);
 
-  const approve = run(serverExe, ['admin', 'device', 'approve', binding.code, '--data-dir', dataDir], {env});
+  const approve = run(resolvedServer, ['admin', 'device', 'approve', binding.code, '--data-dir', dataDir], {env});
   rec.check(approve.code === 0, 'operator approved the pending device from the server host');
 
-  const status = run(clientExe, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`, 'status', '--connect', '--json'], {env});
+  const status = run(resolvedClient, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`, 'status', '--connect', '--json'], {env});
   rec.check(/"connection":\s*"connected"/.test(status.out), 'CLI reports a connected tunnel after approval');
 
   // -- Phase 6: grant least privilege, then prove enforcement ---------------
@@ -284,7 +298,7 @@ async function main() {
   const npmCache = path.join(tempRoot, 'npm-cache');
   let proxied = false;
   if (!offline) {
-    const npm = run(clientExe, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`,
+    const npm = run(resolvedClient, ['--data-dir', clientDir, '--server', `127.0.0.1:${tunnelPort}`,
       'exec', '--provider', providerId, '--scope', SCOPE, '--',
       'npm', 'view', PACKAGE, 'version', '--fetch-retries=0', '--fetch-timeout=45000', '--cache', npmCache],
       {env, timeout: 300000});

@@ -1,6 +1,20 @@
 # 真实 hufud 端到端复验
 
-本目录包含两个互相独立的复验入口：M3-04 的浏览器/Web 版 E2E，以及 Windows 桌面版业务闭环复验。
+本目录提供统一入口 `run-all.mjs`，以及它调度的两个套件：M3-04 的浏览器/Web 版 E2E，与 Windows 桌面版业务闭环复验。
+
+## 统一入口
+
+```bash
+node scripts/e2e/run-all.mjs                 # 运行全部套件
+node scripts/e2e/run-all.mjs --only=desktop  # 只跑桌面套件
+node scripts/e2e/run-all.mjs --offline        # 跳过依赖公网出口的代理证明
+```
+
+统一入口先把两个套件需要的全部 Go 目标各编译一次（`hufud`、`hufud-desktop`、`hufu`、`m3-driver`），再通过 `HUFU_E2E_SHARED_BIN` 把这些产物交给各套件复用，因此一套完整复验只付一次编译成本。各套件仍然各自建立独立的部署状态与证据目录，互不影响。
+
+聚合回执写入 `docs/internal/e2e-all/run-<UTC时间>/`，包含每个套件的结果、断言计数、耗时、证据路径，以及本次实际编译的二进制与其 SHA-256。退出码 0 表示全部通过，2 表示至少一个套件失败——失败套件的日志同时落盘为 `suite-<name>.log`。
+
+单独运行某个套件仍然可行（`node scripts/e2e/m3-04.mjs`、`node scripts/e2e/desktop-loop-e2e.mjs`）；此时该套件会自行编译所需二进制。
 
 此目录只包含测试驱动，不替换 hufud、Admin API、认证、SQLite、mTLS、C4、ACL 或审计总线。执行命令会从当前工作树构建真实二进制，因此并行源码修改应先稳定再作最终验收。
 

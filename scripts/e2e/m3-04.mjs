@@ -15,6 +15,10 @@ const out=path.resolve(root,process.env.HUFU_E2E_OUT||`docs/internal/m3-04-e2e/r
 const evidenceRoot=path.join(root,'docs','internal','m3-04-e2e');if(out!==evidenceRoot&&!out.startsWith(evidenceRoot+path.sep))throw Error('HUFU_E2E_OUT must stay inside docs/internal/m3-04-e2e');
 fs.mkdirSync(out,{recursive:true});
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'hufu-m3-04-'));
+// HUFU_E2E_SHARED_BIN lets the unified runner hand over already-built binaries;
+// without it this suite keeps building everything itself.
+const sharedBin=process.env.HUFU_E2E_SHARED_BIN||'';
+const ownBin=(name)=>sharedBin&&fs.existsSync(path.join(sharedBin,name))?path.join(sharedBin,name):null;
 const log=[];const results={run:stamp,expected_contract:'M3-04 (a)-(e), real hufud only',coverage:'partial',assertions:{},screenshots:[],cleanup:{},responses:[],page_errors:[],sse:[]};
 let browser,server,driver,ports=[],serverLog='',driverErr='',login=false,providerID='',binding,deviceID='',readResult,writeResult,patSent=false;
 const random=()=>crypto.randomBytes(24).toString('hex');
@@ -34,18 +38,23 @@ async function closed(port){return new Promise(resolve=>{const s=net.connect({ho
 async function stop(child,name){if(!child)return {not_started:true};const alive=()=>child.exitCode===null&&child.signalCode===null;if(alive()){const exited=new Promise(r=>child.once('exit',r));if(child===driver)child.stdin.end();else child.kill('SIGTERM');await Promise.race([exited,delay(3000)]);if(alive()){child.kill('SIGKILL');await Promise.race([exited,delay(3000)])}}return {pid:child.pid,exit_code:child.exitCode,signal:child.signalCode,exited:!alive(),name}}
 try{
  say('M3-04: build actual hufud and C4 fixture driver; GOCACHE inherited unchanged');
- command('go',['build','-tags','nogui','-o',exe('hufud'),'./cmd/hufud']);
- command('go',['build','-o',exe('m3-driver'),'./scripts/e2e/m3-04-driver.go']);
- results.binary_sha256=crypto.createHash('sha256').update(fs.readFileSync(exe('hufud'))).digest('hex');results.web_sha256=Object.fromEntries(['web/index.html','web/assets/app.js','web/assets/api.js'].map(p=>[p,crypto.createHash('sha256').update(fs.readFileSync(path.join(root,p))).digest('hex')]));
- server=spawn(exe('hufud'),['serve','--web','--data-dir',path.join(temp,'data'),'--admin-listen','127.0.0.1:0','--tunnel-listen','127.0.0.1:0'],{cwd:root,env,stdio:['ignore','pipe','pipe']});
+ // Prefer a binary the unified runner already built; otherwise compile it here.
+ const serverBin=ownBin(process.platform==='win32'?'hufud.exe':'hufud');
+ if(serverBin){say('BUILD: reusing shared hufud binary '+serverBin)}else{command('go',['build','-tags','nogui','-o',exe('hufud'),'./cmd/hufud'])}
+ const driverBin=ownBin(process.platform==='win32'?'m3-driver.exe':'m3-driver');
+ if(driverBin){say('BUILD: reusing shared C4 driver binary '+driverBin)}else{command('go',['build','-o',exe('m3-driver'),'./scripts/e2e/m3-04-driver.go'])}
+ const serverExePath=serverBin||exe('hufud');
+const driverExePath=driverBin||exe('m3-driver');
+results.binary_sha256=crypto.createHash('sha256').update(fs.readFileSync(serverExePath)).digest('hex');results.web_sha256=Object.fromEntries(['web/index.html','web/assets/app.js','web/assets/api.js'].map(p=>[p,crypto.createHash('sha256').update(fs.readFileSync(path.join(root,p))).digest('hex')]));
+ server=spawn(serverExePath,['serve','--web','--data-dir',path.join(temp,'data'),'--admin-listen','127.0.0.1:0','--tunnel-listen','127.0.0.1:0'],{cwd:root,env,stdio:['ignore','pipe','pipe']});
  for(const pipe of [server.stdout,server.stderr])pipe.on('data',b=>serverLog+=b.toString());
  const match=await wait(()=>serverLog.match(/admin_spki=(sha256:[a-f0-9]{64}) tunnel_spki=(sha256:[a-f0-9]{64}) admin=(\S+) tunnel=(\S+)/));
  const [_,adminPin,tunnelPin,origin,tunnel]=match;ports=[Number(new URL(origin).port),Number(tunnel.split(':').at(-1))];
  Object.assign(env,{HUFU_E2E_TUNNEL:tunnel,HUFU_E2E_PIN:tunnelPin});
  results.target={origin,admin_spki:adminPin,tunnel_spki:tunnelPin,tunnel,viewport:{width:1920,height:1080},fixture:'isolated temporary data, env-configured encrypted identity fallback, random 32B KEK, Argon2id password + encrypted TOTP; no real credentials'};
  say(`READY ${origin} admin_spki=${adminPin}`);
- command(exe('m3-driver'),['seed-admin']);
- driver=spawn(exe('m3-driver'),[],{cwd:root,env,stdio:['pipe','pipe','pipe']});driver.stderr.on('data',b=>driverErr+=b.toString());
+ command(driverExePath,['seed-admin']);
+ driver=spawn(driverExePath,[],{cwd:root,env,stdio:['pipe','pipe','pipe']});driver.stderr.on('data',b=>driverErr+=b.toString());
  readline.createInterface({input:driver.stdout}).on('line',line=>{const item=queue.shift();if(item){clearTimeout(item.timer);try{item.resolve(JSON.parse(line))}catch(e){item.reject(e)}}});
  const pw=loadPlaywright();results.playwright=require(path.join(path.dirname(require.resolve('playwright/package.json',{paths:[root,...(fs.existsSync(path.join(process.env.LOCALAPPDATA||'','npm-cache','_npx'))?fs.readdirSync(path.join(process.env.LOCALAPPDATA,'npm-cache','_npx')).map(d=>path.join(process.env.LOCALAPPDATA,'npm-cache','_npx',d,'node_modules')):[])]})),'package.json')).version;
  const launchErrors=[];for(const options of [{},{channel:'msedge'},{channel:'chrome'}]){try{browser=await pw.chromium.launch({headless:true,...options});results.browser={version:browser.version(),headless:true,channel:options.channel||'bundled Chromium'};break}catch(e){launchErrors.push(String(e.message).split('\n')[0])}}if(!browser)throw Error('No real browser available: '+launchErrors.join('; '));
