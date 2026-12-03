@@ -104,13 +104,17 @@ type adminMetricsView struct {
 func (r *Runtime) getOverview(w http.ResponseWriter, req *http.Request) {
 	now := time.Now()
 	day := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
+	// Legacy rows (for example pre-fix device approval audits) stored seconds in
+	// the millisecond column, so normalize exactly as the audit read path does;
+	// otherwise a same-day decision silently drops out of the counters.
+	const normalizedTS = "(CASE WHEN ts>-100000000000 AND ts<100000000000 THEN ts*1000 ELSE ts END)"
 	var m adminMetricsView
 	err := r.db.QueryRowContext(req.Context(), `SELECT
  (SELECT count(*) FROM devices WHERE status='active' AND (expires_at=0 OR expires_at>?)),
  (SELECT count(*) FROM device_bind_requests WHERE status='pending' AND expires_at>?),
  (SELECT count(*) FROM active_credentials WHERE status='active' AND expires_at>?),
- (SELECT count(*) FROM audit_logs WHERE decision='ALLOW' AND ts>=?),
- (SELECT count(*) FROM audit_logs WHERE decision='DENY' AND ts>=?)`, now.Unix(), now.Unix(), now.Unix(), day, day).Scan(&m.ActiveDevices, &m.PendingRequests, &m.ActiveCredentials, &m.TodayAllow, &m.TodayDeny)
+ (SELECT count(*) FROM audit_logs WHERE decision='ALLOW' AND `+normalizedTS+`>=?),
+ (SELECT count(*) FROM audit_logs WHERE decision='DENY' AND `+normalizedTS+`>=?)`, now.Unix(), now.Unix(), now.Unix(), day, day).Scan(&m.ActiveDevices, &m.PendingRequests, &m.ActiveCredentials, &m.TodayAllow, &m.TodayDeny)
 	if err != nil {
 		adminError(w, 503, "overview_unavailable")
 		return

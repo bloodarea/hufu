@@ -342,7 +342,10 @@ func (s *Service) ApproveCode(ctx context.Context, code, sourceIP, fingerprint s
 	if count, err := result.RowsAffected(); err != nil || count != 1 {
 		return Device{}, ErrConsumed
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs (ts,actor_type,device_id,action,decision,client_ip) VALUES (?, 'admin', ?, 'device.bind.approve', 'INFO', ?)`, now.Unix(), device.ID, ip); err != nil {
+	// audit_logs.ts is Unix milliseconds per the C9 audit contract; consumed_at on
+	// the bind table keeps its own seconds convention, so the two must not share
+	// one timestamp value.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs (ts,actor_type,device_id,action,decision,client_ip) VALUES (?, 'admin', ?, 'device.bind.approve', 'INFO', ?)`, now.UnixMilli(), device.ID, ip); err != nil {
 		return Device{}, fmt.Errorf("bind: record approval audit failed: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
