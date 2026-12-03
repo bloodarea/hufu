@@ -1,0 +1,135 @@
+# Optional template: build release artefacts on demand, nothing more.
+#
+# This workflow is manual only (workflow_dispatch). It does not run on tags or
+# pushes, does not create a GitHub Release, and does not push a container image.
+# Permissions are the minimum needed to read the repository and upload the
+# workflow's own artefacts.
+#
+# The repository is public on github.com, so Actions is available. The build
+# itself is pure Go with CGO disabled, which is exactly what scripts/build.sh
+# does locally, so the same commands are used here instead of a second pipeline.
+
+name: release-artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Space-separated targets (windows-amd64 windows-arm64 linux-amd64 linux-arm64 darwin-amd64 darwin-arm64) or "all"'
+        required: true
+        default: all
+      upload_skill:
+        description: 'Also package the Agent Skill'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-artifacts-${{ inputs.targets }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - windows-amd64
+          - windows-arm64
+          - linux-amd64
+          - linux-arm64
+          - darwin-amd64
+          - darwin-arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Decide whether this target was requested
+        id: selected
+        env:
+          REQUEST: ${{ inputs.targets }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -eu
+          case "$REQUEST" in
+            all) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          for word in $REQUEST; do
+            [ "$word" = "$TARGET" ] && { echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          done
+          echo "run=false" >> "$GITHUB_OUTPUT"
+
+      - name: Build the binaries
+        if: steps.selected.outputs.run == 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -eu
+          os=${TARGET%%-*}
+          arch=${TARGET##*-}
+          # The single supported build entry point; it applies the desktop-shell
+          # rule (windows-amd64 only) and the purego tag for non-Windows targets.
+          sh scripts/build.sh "$os" "$arch"
+
+      - name: Package the archive and its digest
+        if: steps.selected.outputs.run == 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -eu
+          python3 scripts/release.py "$TARGET" --no-build --output dist
+
+      - name: Upload the archive
+        if: steps.selected.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hufu-${{ matrix.target }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  skill:
+    name: package agent-skill
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: inputs.upload_skill
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Package the Agent Skill
+        run: |
+          set -eu
+          out=$(mktemp -d)
+          sh scripts/package-agent-skill.sh "$out"
+          mkdir -p dist
+          cp -- "$out"/* dist/
+          ( cd dist && sha256sum -c ./*.sha256 )
+
+      - name: Upload the Agent Skill
+        uses: actions/upload-artifact@v4
+        with:
+          name: hufu-agent-skill
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14

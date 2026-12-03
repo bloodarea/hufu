@@ -39,40 +39,32 @@ sh scripts/build.sh darwin arm64
 - **默认不启用密码登录**，所以打开即进入控制台
 - 密码与种子可在「系统设置」中查看，也可随时开启「需要密码登录」，开启后下次启动就需要密码 + 动态码
 
-启动前必须提供一个 KEK（Windows）：
+首次启动会在数据目录内自动生成受保护的 KEK 文件，因此启动前不再需要准备密钥：
 
 ```powershell
-$bytes = New-Object byte[] 32
-[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-$env:HUFU_KEK = [Convert]::ToBase64String($bytes)
+.\bin\windows-amd64\hufud-desktop.exe serve --data-dir .\data
 ```
 
-Linux / macOS：
-
-```bash
-export HUFU_KEK="$(head -c 32 /dev/urandom | base64)"
-```
-
-生产环境请改用受保护的密钥文件源 `HUFU_KEK_FILE`，不要把 KEK 留在环境变量里。
+需要自己托管密钥时（集中式 KMS、或要求数据目录与密钥分离），显式设置 `HUFU_KEK_FILE` 指向 32 字节原始随机数据文件；`HUFU_KEK` 环境变量变量源仅用于开发与 CI，不要把长期使用的 KEK 留在环境变量里。
 
 ## 浏览器版：需先创建管理员
 
-浏览器版（`hufud`）没有原生窗口，因此不会自动建号，必须先在服务端本机创建管理员：
+浏览器版（`hufud`）没有原生窗口，因此不会自动建号，首个管理员通过一次性本机引导创建：
 
 ```bash
-printf '你的管理员密码\n' | ./bin/windows-amd64/hufud admin init --username admin --data-dir ./data
+./bin/windows-amd64/hufud bootstrap --data-dir ./data
 ```
 
-该命令会打印一次 TOTP 种子，登记到认证器后清除终端记录。**它拒绝在已有账号时执行**，避免覆盖唯一管理员导致自锁。
-
-然后启动：
+命令打印一个 10 分钟内有效的一次性引导码；它只写入数据目录内 owner-only 的文件，服务日志不会打印。然后启动：
 
 ```bash
 HUFU_DATA_DIR=./data ./bin/windows-amd64/hufud serve --web \
-  --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9090
+  --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
 ```
 
-浏览器打开 `https://127.0.0.1:8443`，用密码 + TOTP 登录。
+浏览器打开 `https://127.0.0.1:8443`，全新部署且来自本机时直接进入「初始化管理员」页：填入引导码与管理员密码，页面本地生成 TOTP 密钥（当场复制进认证器），提交后即转入密码 + TOTP 登录。远程来源、未执行 `bootstrap` 或引导码错误都会被拒绝。
+
+等价的命令行入口 `hufud admin init --username admin` 仍然可用：它从标准输入读密码并打印一次 TOTP 种子，创建的账号默认开启密码登录。**两条路径都拒绝在已有账号时执行**，避免覆盖唯一管理员导致自锁。
 
 ### 安全边界：浏览器版永不免登录
 

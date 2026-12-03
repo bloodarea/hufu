@@ -1,0 +1,72 @@
+# Local build of the Hufu headless server with a persistent data volume.
+#
+#   docker compose -f deploy/docker/compose.yaml up --build
+#
+# The console is served over HTTPS on 8443 and the device tunnel on 9443. Both
+# are published on the loopback interface by default: exposing the Admin port to
+# a wider network would offer the console to anyone who can reach it.
+#
+# First run creates the database, the Admin TLS identity and (once the
+# enrolment work lands) a one-time bootstrap token. See deploy/INSTALL.md for
+# the exact ordering; the short version is:
+#   docker compose -f deploy/docker/compose.yaml run --rm --no-deps hufud \
+#     bootstrap --data-dir /data
+# then open https://127.0.0.1:8443 and enter the printed one-time code.
+
+name: hufu
+
+services:
+  hufud:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: hufu:local
+    # --web keeps the headless console path: no native window, no passwordless
+    # desktop session. This is the only supported mode inside a container.
+    command: ["serve", "--web"]
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # Admin HTTPS. Keep this on the loopback interface unless a reverse proxy
+      # terminates TLS for named operators.
+      - "127.0.0.1:8443:8443"
+      # Business mTLS tunnel; this is the port clients dial.
+      - "127.0.0.1:9443:9443"
+    environment:
+      HUFU_DATA_DIR: /data
+      HUFU_ADMIN_ADDR: 0.0.0.0:8443
+      HUFU_TUNNEL_ADDR: 0.0.0.0:9443
+      # The KEK defaults to /data/kek-v1.bin, created owner-only on first start.
+      # Uncomment the two lines below (and the matching `secrets` block at the
+      # bottom) to keep the key outside the data volume instead.
+      # HUFU_KEK_FILE: /run/secrets/hufu-kek
+    # secrets:
+    #   - hufu-kek
+    volumes:
+      - hufu-data:/data
+    tmpfs:
+      # /tmp stays writable while the rest of the root filesystem is read-only.
+      - /tmp:rw,noexec,nosuid,size=16m
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/hufu-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  hufu-data:
+    # Holds the SQLite database, the generated KEK (kek-v1.bin), the Admin TLS
+    # identity and the mTLS material: treat the whole volume as key material.
+    # Back it up separately and never publish it.
+
+# Optional external key file, only when HUFU_KEK_FILE above is uncommented:
+# secrets:
+#   hufu-kek:
+#     # Exactly 32 raw random bytes, mode 0600, never committed to the repository.
+#     file: ./secrets/kek-v1.bin

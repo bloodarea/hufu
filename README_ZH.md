@@ -6,7 +6,7 @@
 
 Hufu 是面向个人开发者和小型团队的自托管凭据网关。上游长效凭据留在服务端，经过审批的独立设备按明确的资源与操作策略访问受管 npm 包和 Git 仓库。
 
-> **项目状态：v0.1 已可运行。** 已交付 `hufud` 服务端、Windows 桌面壳、`hufu` CLI 与共享管理控制台。Windows 已完成实机验证；无头构建已通过 Windows、Linux、macOS 交叉编译，交叉编译不等于各平台实机验证。首次控制台登录需要预置包含密码哈希及加密 TOTP 种子的 Admin 账号，详见[预置要求](docs/quickstart.md#4-admin-首账号使用前提)。
+> **项目状态：v0.1 已可运行。** 已交付 `hufud` 服务端、Windows 桌面壳、`hufu` CLI 与共享管理控制台。Windows 已完成实机验证；无头构建已通过 Windows、Linux、macOS 交叉编译，交叉编译不等于各平台实机验证。首次控制台登录改为一次性本机引导：执行 `hufud bootstrap` 后在浏览器里建号（TOTP 种子由浏览器本地生成），详见[快速上手](docs/quickstart.md)。
 
 ## 已提供的能力
 
@@ -52,29 +52,15 @@ $env:HUFU_KEK = [Convert]::ToBase64String($bytes)
 
 ### 浏览器版：显式创建管理员
 
-无桌面外壳时不会自动建号，需在服务端本机执行：
+首次启动不再需要手工生成 KEK：服务端在数据目录内创建 owner-only 权限的密钥文件（受限权限无法满足时会明确报错，不会静默退化成明文）。浏览器版的首个管理员用一次性本机引导完成，不需要预置密码哈希：
 
 ```powershell
 $serverDir = Join-Path $env:LOCALAPPDATA 'HufuServer'
 New-Item -ItemType Directory -Force $serverDir | Out-Null
-$kekPath = Join-Path $serverDir 'kek-v1.bin'
-$key = New-Object byte[] 32
-$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-try {
-    $rng.GetBytes($key)
-    $file = [IO.File]::Open($kekPath, [IO.FileMode]::CreateNew)
-    try { $file.Write($key, 0, $key.Length) } finally { $file.Dispose() }
-} finally {
-    [Array]::Clear($key, 0, $key.Length)
-    $rng.Dispose()
-}
-$account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-icacls $serverDir /inheritance:r /grant:r "${account}:(OI)(CI)F"
 $env:HUFU_DATA_DIR = $serverDir
-$env:HUFU_KEK_FILE = $kekPath
 ```
 
-KEK 文件是 **32 字节原始随机数据**，不是十六进制或 Base64 文本。不要覆盖已有 KEK；确认 ACL 命令成功，并单独安全备份。不要提交到仓库或发送给客户端。
+服务端首次启动会在 `$serverDir` 内生成受保护的 KEK 文件（Windows 使用当前用户专属 DACL），日志只报告来源类别，不打印任何密钥字节。**请把该数据目录当作密钥材料单独备份与保护**；它同时保存上游凭据信封与管理员的加密副本，丢失即无法解密。需要自己管理密钥材料时，仍可显式设置 `HUFU_KEK_FILE` 指向一个 32 字节原始随机数据文件（不是十六进制或 Base64 文本），并确保只有本账号可读写；不要覆盖已有 KEK，也不要提交到仓库或发送给客户端。
 
 ### 启动服务端
 
@@ -82,7 +68,7 @@ KEK 文件是 **32 字节原始随机数据**，不是十六进制或 Base64 文
 .\bin\windows-amd64\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
 ```
 
-示例把两个端点都限制在本机。实际默认值为 Admin `127.0.0.1:8443`、业务隧道 `:443`。首次启动会初始化数据库与持久化证书。需要原生 Windows 桌面壳时，构建 `go build -o hufud-desktop.exe ./cmd/hufud`，使用同样的环境及监听参数运行 `hufud-desktop.exe serve`。
+示例把两个端点都限制在本机。实际默认值为 Admin `127.0.0.1:8443`、业务隧道 `:9443`——隧道端口是非特权端口，普通用户或容器可以直接绑定。若监听的是通配地址而客户端要用另一个主机名，设置 `HUFU_TUNNEL_ADVERTISE_ADDR`（或 `--tunnel-advertise`）指定写入接入码的可达地址。首次启动会初始化数据库与持久化证书。需要原生 Windows 桌面壳时，构建 `go build -o hufud-desktop.exe ./cmd/hufud`，使用同样的环境及监听参数运行 `hufud-desktop.exe serve`。
 
 **Admin SPKI 与 tunnel SPKI 是两个不同指纹。** 启动日志的 `admin_spki`（以及兼容字段 `SPKI`）对应 Admin HTTPS；只有 `tunnel_spki` 能用于 `hufu trust add`。必须从可信带外渠道核对完整指纹。
 
@@ -111,7 +97,7 @@ $env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
 .\bin\windows-amd64\hufud.exe admin device approve <8-digit-code>
 ```
 
-尖括号中的内容须替换，不能原样执行。审批使设备 active，但新增 **0 条资源策略**——默认拒绝，必须显式授权才能访问资源。桌面版首次启动会自动建号并进入控制台；浏览器版则需运营者按[快速上手](docs/quickstart.md)预置 Argon2id 密码哈希及 KEK 加密的 TOTP 三件套。随后在控制台创建受支持的 Provider，为设备显式授权资源及操作。
+尖括号中的内容须替换，不能原样执行。审批使设备 active，但新增 **0 条资源策略**——默认拒绝，必须显式授权才能访问资源。桌面版首次启动会自动建号并进入控制台；浏览器版在另一个本机终端执行 `hufud bootstrap --data-dir <服务端数据目录>` 后，打开 `https://127.0.0.1:8443` 在一次性设置页建号（TOTP 种子由浏览器本地生成，不经网络回显）。详见[快速上手](docs/quickstart.md)。随后在控制台创建受支持的 Provider，为设备显式授权资源及操作。
 
 ```powershell
 .\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json

@@ -1,0 +1,233 @@
+# Installing Hufu from a release archive
+
+This page is the short, ordered procedure for a release archive. Every command
+uses the real flags and file names; nothing here depends on a source checkout.
+
+## What the archive contains
+
+| File | Purpose |
+| --- | --- |
+| `hufu` (`hufu.exe`) | client CLI |
+| `hufud` (`hufud.exe`) | headless server: Admin HTTPS console and mTLS tunnel |
+| `hufud-desktop.exe` | native Windows console, **windows-amd64 only** |
+| `agent-skill/` | reviewed CLI skill for agents; matches this release version |
+| `README.md` | this page |
+
+Keep `hufu` and `hufud` from the same archive together. The desktop executable
+also expects `hufu.exe` beside it so one-click enrolment can find the CLI.
+
+## 1. Verify, then unpick the archive
+
+The digest is the sha256 of these bytes, so verify before unpacking; a file that
+fails the check must never be used.
+
+```sh
+sha256sum -c hufu-v0.1.0-linux-amd64.tar.gz.sha256
+tar -xzf hufu-v0.1.0-linux-amd64.tar.gz
+```
+
+Windows PowerShell:
+
+```powershell
+Get-FileHash .\hufu-v0.1.0-windows-amd64.zip -Algorithm SHA256
+Expand-Archive .\hufu-v0.1.0-windows-amd64.zip -DestinationPath .
+```
+
+Windows archives are `.zip`, every other target is `.tar.gz`.
+
+## 2. Choose where state lives
+
+All persistent state — the SQLite database, the Admin TLS identity, the client
+identity material — belongs in one data directory that only the service account
+can read. The directory is created with mode `0700` by the server if it does not
+exist.
+
+```sh
+sudo install -d -m 0700 -o hufu -g hufu /var/lib/hufu   # Linux with the systemd unit
+```
+
+A container uses `/data` and a named volume; see `docker/compose.yaml`.
+
+## 3. The key-encryption key
+
+With no explicit source the server creates its own KEK on first start:
+
+- path `<data dir>/kek-v1.bin`, exactly 32 raw random bytes;
+- created with owner-only permissions — a POSIX mode of `0600` plus an owner
+  check, or a current-user-only DACL on Windows. A platform that cannot enforce
+  that fails the start instead of storing a readable key;
+- written once and never rewritten; if the file already exists with the wrong
+  size or widened permissions the server refuses to start rather than replacing
+  it (that would make every stored credential unreadable).
+
+The startup log names the source class and version but never the key bytes:
+
+```text
+hufud: KEK source=local-file version=1 (data directory is key material; back it up separately)
+```
+
+The data directory is therefore key material: back it up separately from
+anything you publish, and never copy it to a client. Generation, permissions and
+backup are described in [security](../docs/security.md) under "凭据静态加密与 KEK".
+
+To keep the key outside the data directory (for example a KMS-managed volume or
+a root-owned `/etc` file), set `HUFU_KEK_FILE` to a 32-byte raw file — not hex,
+not base64 — that only the service account can read:
+
+```sh
+sudo install -d -m 0700 /etc/hufu
+sudo sh -c 'umask 077; head -c 32 /dev/urandom > /etc/hufu/kek-v1.bin'
+sudo chmod 0600 /etc/hufu/kek-v1.bin
+sudo chown root:hufu /etc/hufu/kek-v1.bin
+export HUFU_KEK_FILE=/etc/hufu/kek-v1.bin
+```
+
+After a KEK rotation the database records the active version and the server
+requires `<data dir>/kek-vN.bin` (or `HUFU_KEK_FILE` pointing at it). It never
+invents a key for a rotated version. See [operations](../docs/operations.md).
+
+`HUFU_KEK` (base64, environment) exists for development and CI and prints a
+warning on start. Do not deploy with it.
+
+## 4. Issue the one-time setup code
+
+The headless console does **not** create the first administrator by itself. Run
+the bootstrap step locally, as the same account and against the same data
+directory the service will later use:
+
+```sh
+./hufud bootstrap --data-dir /var/lib/hufu
+```
+
+It prints a one-time code, its expiry, and the data directory it armed:
+
+```text
+setup code (一次性，2026-12-03 22:25:59 前有效): <CODE>
+数据目录：/var/lib/hufu
+先在控制台设置页完成一次性建号；建号成功后该码立即失效。
+```
+
+The code is written only to this terminal — never to the service log. Re-running
+the command inside the validity window returns the same code instead of
+invalidating the one already copied. It refuses when an administrator already
+exists.
+
+## 5. Start the service
+
+```sh
+HUFU_DATA_DIR=/var/lib/hufu ./hufud serve --web
+```
+
+Add `HUFU_KEK_FILE=/etc/hufu/kek-v1.bin` only if you chose the external key file
+in section 3.
+
+The defaults are already correct for an unprivileged host: Admin
+`127.0.0.1:8443` and tunnel `:9443`, both above 1023, so no capability is needed.
+
+Startup prints `admin_spki`, `tunnel_spki`, the Admin URL and the tunnel
+address. **Admin SPKI and tunnel SPKI are different fingerprints**: `admin_spki`
+identifies the HTTPS console; only `tunnel_spki` belongs in `hufu trust add`.
+Verify the complete value out of band.
+
+On Windows the same command is `.\hufud.exe serve --web`. For the native window,
+run `.\hufud-desktop.exe serve` instead; the desktop build creates the first
+administrator automatically and needs no bootstrap code.
+
+## 6. Create the administrator in the browser
+
+Open `https://127.0.0.1:8443`. The Admin certificate is generated locally, so
+verify it with the operator before trusting it. Paste the setup code from step 4
+into the setup page and complete the one-time account creation there.
+
+The TOTP seed for that account is generated in the browser and displayed once;
+the server only ever stores the encrypted seed, and the seed never travels over
+the channel it protects. Register it in the authenticator immediately, then clear
+the terminal you used for step 4.
+
+## 7. Enrol a device
+
+The console overview page shows an access code such as `HU1-044K2-…`. On the
+client machine:
+
+```sh
+./hufu --data-dir <client-dir> connect HU1-044K2-CHQ5R-...
+```
+
+The access code carries the tunnel SPKI and is the only trust source; it is
+transferred out of band, never over the network. Approval is manual — in the
+console, or with `hufud admin device approve <8-digit-code>` on the server under
+the same data directory and KEK. Approval grants **zero** policies: you must
+then create an explicit resource and action policy, because the default is deny.
+
+## Container deployment
+
+The image runs the headless server as an unprivileged user in a distroless
+filesystem: no shell, no package manager. Build and start it from the repository
+root:
+
+```sh
+docker compose -f deploy/docker/compose.yaml up --build -d
+```
+
+The compose file publishes Admin `127.0.0.1:8443` and tunnel `127.0.0.1:9443`
+and mounts the `hufu-data` volume at `/data`. The KEK defaults to
+`/data/kek-v1.bin`, created owner-only inside the volume on first start — nothing
+to prepare. To keep the key outside the volume instead, uncomment the
+`HUFU_KEK_FILE` line and the `secrets` block in `deploy/docker/compose.yaml` and
+create `deploy/docker/secrets/kek-v1.bin` with exactly 32 raw bytes at mode
+`0600`.
+
+The bootstrap step must run **inside the same container and against the same
+volume**, because the code is stored in an owner-only file in the data
+directory:
+
+```sh
+docker compose -f deploy/docker/compose.yaml exec hufud \
+  hufud bootstrap --data-dir /data
+```
+
+Then open `https://127.0.0.1:8443` and enter the printed code. If you prefer a
+one-shot invocation instead of an exec into the running service:
+
+```sh
+docker compose -f deploy/docker/compose.yaml run --rm --no-deps hufud \
+  hufud bootstrap --data-dir /data
+```
+
+Do not try to run the bootstrap from the host: a code issued there lives in a
+different filesystem than the one the service reads.
+
+## Linux with systemd
+
+```sh
+sudo install -D -m 0644 deploy/systemd/hufud.service /etc/systemd/system/hufud.service
+sudo install -D -m 0600 deploy/systemd/hufud.env.example /etc/hufu/hufu.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now hufud
+sudo -u hufu /usr/local/bin/hufud bootstrap --data-dir /var/lib/hufu
+```
+
+The unit runs as `hufu`, holds no capability, and keeps the filesystem
+read-only except `/var/lib/hufu`. The KEK defaults to `/var/lib/hufu/kek-v1.bin`
+and is created there on first start, so `hufu.env` need not name a key at all;
+edit it only for listener addresses, an optional external `HUFU_KEK_FILE`, or
+`HUFU_TUNNEL_ADVERTISE_ADDR` (the host clients should dial when the bind address
+is a wildcard). It must contain no secret value. Because the unit is already
+running when you bootstrap, the setup page picks the code up on its next request;
+no restart is required.
+
+The bootstrap step needs the data directory while the service holds it. If the
+service has created the database, the command still succeeds and issues the code;
+if it reports that an administrator already exists, the console is already
+claimed and you should sign in instead.
+
+## After installation
+
+- Rotate administrator password and TOTP binding from **Settings → Security**;
+  both require a password step-up within five minutes and invalidate existing
+  sessions.
+- Provider credentials are envelope-encrypted per row. Replacing a credential is
+  a different action from re-wrapping its envelope; the console labels them
+  "replace credential" and "rotate encryption".
+- `docs/security.md` is the authoritative description of the trust boundaries
+  this installation relies on.

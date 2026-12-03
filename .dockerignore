@@ -1,0 +1,20 @@
+# The Docker build context is the repository root; only what the build compiles
+# is sent to the daemon. Everything below is either generated, internal, or
+# unrelated to producing the two binaries.
+.git
+.gitignore
+.gocache
+bin
+dist
+build
+docs/internal
+references
+node_modules
+*.exe
+*.dll
+*.so
+*.dylib
+*.pem
+*.key
+*.p12
+deploy/secrets

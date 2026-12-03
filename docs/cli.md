@@ -108,3 +108,16 @@ hufu git-helper <get|store|erase>
 `hufu completion bash|fish|powershell|zsh` 生成对应 shell 的补全脚本；四者支持布尔参数 `--no-descriptions`，不输出 JSON。检查脚本后再决定是否加载，不要自动修改 shell profile。
 
 使用 `hufu <command> --help` 或 `hufu help <command>` 查看某个节点，例如 `hufu trust add --help`。只有 `trust add`、`bind`、`status` 提供本地 `--json` 参数；不要把它推广到所有子命令。
+
+## 策略拒绝的诊断
+
+被服务端策略拒绝的请求以**普通 HTTP 响应**返回，而不是被包装成上游故障：
+
+| 服务端判决 | 子进程看到 | 含义 |
+| --- | --- | --- |
+| 无匹配策略 / 权限不足 | `403`，响应体含 `NO_MATCHING_POLICY` 等机器可读原因 | 缺少显式授权，去控制台加规则 |
+| 设备或上游已停用 | `403`，原因说明是哪一侧停用 | 先恢复设备/上游 |
+| 全局熔断开启 | `503` | 管理员已开启熔断 |
+| 上游真的失败 | `502` | 网络或上游问题，不是权限问题 |
+
+这条区分很重要：以前越权写入会显示成 `502 Bad Gateway`，操作者会误以为 npm 官方故障。现在 `npm` 会打印 `403 Forbidden`，并在同一行给出原因码。

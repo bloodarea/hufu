@@ -6,7 +6,7 @@ English | [中文文档](README_ZH.md)
 
 Hufu is a self-hosted credential gateway for individual developers and small teams. Long-lived upstream credentials stay on the server; approved devices receive explicitly scoped access to managed npm packages and Git repositories.
 
-> **Status: v0.1 is runnable.** The `hufud` service, Windows desktop shell, `hufu` CLI, and shared admin console are implemented. Windows has been exercised on a real machine. The headless builds have also been cross-compiled for Windows, Linux, and macOS; cross-compilation is not a claim of runtime testing on every platform. First console login requires a pre-provisioned Admin account with a password hash and encrypted TOTP seed; see [the provisioning requirements](docs/quickstart.md#4-admin-首账号使用前提).
+> **Status: v0.1 is runnable.** The `hufud` service, Windows desktop shell, `hufu` CLI, and shared admin console are implemented. Windows has been exercised on a real machine. The headless builds have also been cross-compiled for Windows, Linux, and macOS; cross-compilation is not a claim of runtime testing on every platform. First console login is a one-time local bootstrap: run `hufud bootstrap` and create the account in the browser (the TOTP seed is generated there); see [quick start](docs/quickstart.md).
 
 ## Available capabilities
 
@@ -84,7 +84,7 @@ Then start it and log in with password plus TOTP. Unauthenticated requests to `/
 .\bin\windows-amd64\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
 ```
 
-This local trial keeps both endpoints on loopback. The service defaults are Admin `127.0.0.1:8443` and tunnel `:443`. Startup initializes the database and persistent certificates. For the native Windows shell, `scripts/build.sh` also produces `hufud-desktop.exe`; run it with the same environment and listen flags.
+This local trial keeps both endpoints on loopback. The service defaults are Admin `127.0.0.1:8443` and tunnel `:9443`; the tunnel port is unprivileged so a normal user or container can bind it. Set `HUFU_TUNNEL_ADVERTISE_ADDR` (or `--tunnel-advertise`) when the bound address is a wildcard but clients reach a different host. Startup initializes the database and persistent certificates. For the native Windows shell, `scripts/build.sh` also produces `hufud-desktop.exe`; run it with the same environment and listen flags.
 
 **Admin SPKI and tunnel SPKI are two different fingerprints.** The startup `admin_spki` (also shown as legacy `SPKI`) identifies the Admin HTTPS certificate. Only `tunnel_spki` belongs in `hufu trust add`. Verify the complete fingerprint out of band.
 
@@ -107,7 +107,7 @@ $env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
 .\bin\windows-amd64\hufud.exe admin device approve <8-digit-code>
 ```
 
-Angle brackets denote values to replace. Approval activates the device and creates **zero resource policies**. Before using the console, an operator must pre-provision both the Argon2id password hash and KEK-encrypted TOTP fields as described in [Quick start](docs/quickstart.md). Then verify the Admin certificate, open `https://127.0.0.1:8443`, log in with password plus TOTP, and configure a supported Provider and explicit device/resource/action policies.
+Angle brackets denote values to replace. Approval activates the device and creates **zero resource policies**. No pre-provisioned password hash is needed any more: run `hufud bootstrap --data-dir <server dir>` in another local terminal, open `https://127.0.0.1:8443`, and complete the one-time setup page (the TOTP seed is generated in the browser). Then verify the Admin certificate, configure a supported Provider and explicit device/resource/action policies; see [Quick start](docs/quickstart.md).
 
 ```powershell
 .\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
