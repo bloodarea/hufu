@@ -22,6 +22,35 @@ Hufu (虎符) is a self-hosted credential gateway for individual developers and 
 
 The project ships a headless server with a browser admin console, a Windows desktop application that embeds the same console, and a `hufu` CLI with a distributable Agent Skill.
 
+
+## Three Applications, One Trust Model
+
+<table>
+  <tr>
+    <th align="center" width="33%">Hufu Desktop</th>
+    <th align="center" width="33%">Hufu Server</th>
+    <th align="center" width="33%">Hufu CLI</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="cmd/hufud/assets/hufu-desktop.png" width="112" alt="Hufu desktop monitor icon"></td>
+    <td align="center"><img src="cmd/hufud/assets/hufu-server.png" width="112" alt="Hufu server rack icon"></td>
+    <td align="center"><img src="cmd/hufu/assets/hufu-cli.png" width="112" alt="Hufu terminal icon"></td>
+  </tr>
+  <tr>
+    <td align="center"><code>hufud-desktop.exe</code></td>
+    <td align="center"><code>hufud</code> / <code>hufud.exe</code></td>
+    <td align="center"><code>hufu</code> / <code>hufu.exe</code></td>
+  </tr>
+  <tr>
+    <td>Local Windows management: the credential gateway and native console in one application for approvals, access policies, and audit.</td>
+    <td>Headless deployment: the same gateway on a server or in a container, managed through its HTTPS browser console.</td>
+    <td>Developer devices and agents: enroll an independent identity and use native tools under scoped grants, without holding upstream long-lived credentials.</td>
+  </tr>
+</table>
+
+All three icons use the bronze tiger tally, with a monitor, server rack, and terminal distinguishing their roles. **Desktop and Server are two deployment forms of the same gateway; the CLI is its client.** Use Desktop for a local Windows workstation, Server for long-running self-hosting, and CLI on the devices that need access. Both Windows editions include the matching CLI.
+
+
 ## Problem
 
 - Long-lived upstream credentials (npm tokens, Git access tokens, cloud keys, Vault tokens) accumulate in dotfiles, CI variables, and shell histories on developer machines. One compromised laptop exposes all of them.

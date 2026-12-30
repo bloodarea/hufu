@@ -22,6 +22,35 @@
 
 项目提供带浏览器管理控制台的无头服务端、内嵌同一控制台的 Windows 桌面版，以及可配合分发 Agent Skill 使用的 `hufu` CLI。
 
+
+## 三款应用，同一套可信体系
+
+<table>
+  <tr>
+    <th align="center" width="33%">虎符桌面版</th>
+    <th align="center" width="33%">虎符服务端</th>
+    <th align="center" width="33%">虎符命令行客户端</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="cmd/hufud/assets/hufu-desktop.png" width="112" alt="显示器虎符图标"></td>
+    <td align="center"><img src="cmd/hufud/assets/hufu-server.png" width="112" alt="服务器虎符图标"></td>
+    <td align="center"><img src="cmd/hufu/assets/hufu-cli.png" width="112" alt="终端虎符图标"></td>
+  </tr>
+  <tr>
+    <td align="center"><code>hufud-desktop.exe</code></td>
+    <td align="center"><code>hufud</code> / <code>hufud.exe</code></td>
+    <td align="center"><code>hufu</code> / <code>hufu.exe</code></td>
+  </tr>
+  <tr>
+    <td>Windows 本机管理：内嵌凭据网关和原生管理窗口，一键审批设备、配置权限、查看审计。</td>
+    <td>无头部署：在服务器或容器中运行同一凭据网关，通过 HTTPS 浏览器控制台管理。</td>
+    <td>开发设备与 Agent：登记独立设备身份，让 Git、npm 等原生工具按授权访问资源，不持有上游长效凭据。</td>
+  </tr>
+</table>
+
+三个图标共享青铜虎符主标识，又以显示器、服务器机架和终端符号区分职责：**桌面版和服务端是同一网关的两种运行形态，命令行客户端是访问网关的一端**。个人用户可在 Windows 上运行桌面版；长期自托管可选择无头服务端；其他开发设备安装 CLI 即可接入。Windows 桌面版与服务端发行包均附带同版本 CLI。
+
+
 ## 解决的问题
 
 - 上游长效凭据（npm 令牌、Git 访问令牌、云密钥、Vault 令牌）散落在每台开发机的 dotfiles、CI 变量和命令历史中，一台笔记本失陷就会全部泄露。
