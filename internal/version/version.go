@@ -9,7 +9,7 @@ import (
 )
 
 // Version is the only product version declaration, always bare SemVer.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // LauncherVersion is the independent Windows updater/launcher contract version.
 const LauncherVersion = "1.0.0"

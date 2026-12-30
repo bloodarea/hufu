@@ -1,4 +1,4 @@
-# JSON output — v0.1.0
+# JSON output — v0.2.0
 
 The real --json flags exist on connect, bind, trust add, status, serve, and lease issue; lease issue writes JSON to the designated private file, not stdout. No JSON error envelope is promised: errors are stderr and nonzero exit. Never log raw credentials or capability-bearing URLs, even when a command succeeds.
 

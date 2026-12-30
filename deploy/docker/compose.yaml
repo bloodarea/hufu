@@ -6,12 +6,13 @@
 # are published on the loopback interface by default: exposing the Admin port to
 # a wider network would offer the console to anyone who can reach it.
 #
-# First run creates the database, the Admin TLS identity and (once the
-# enrolment work lands) a one-time bootstrap token. See deploy/INSTALL.md for
-# the exact ordering; the short version is:
-#   docker compose -f deploy/docker/compose.yaml run --rm --no-deps hufud \
-#     bootstrap --data-dir /data
-# then open https://127.0.0.1:8443 and enter the printed one-time code.
+# First run creates the database, the Admin TLS identity and the KEK. A published
+# port is not a loopback client inside the container, so create the first
+# administrator with the running service's environment:
+#   docker compose -f deploy/docker/compose.yaml exec hufud \
+#     hufud admin init --username admin
+# then open https://127.0.0.1:8443 and sign in. See deploy/INSTALL.md for the
+# exact ordering.
 
 name: hufu
 

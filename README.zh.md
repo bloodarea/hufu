@@ -76,7 +76,7 @@
 
 ### Windows 桌面版
 
-1. 从 [Releases](https://github.com/bloodarea/hufu/releases) 下载 `hufu-0.1.0-windows-desktop-amd64.zip`，解压后启动 `hufud-desktop.exe`。请保留同目录的 `hufu.exe` 与 `runtime\` 文件夹。需要 Microsoft Edge WebView2 Runtime。
+1. 从 [Releases](https://github.com/bloodarea/hufu/releases) 下载 `hufu-0.2.0-windows-desktop-amd64.zip`，解压后启动 `hufud-desktop.exe`。请保留同目录的 `hufu.exe` 与 `runtime\` 文件夹。需要 Microsoft Edge WebView2 Runtime。
 2. 首次启动时，虎符启动内置服务，在 `%APPDATA%\hufu` 创建受保护的 KEK，创建首个管理员，并直接打开已登录的控制台。
 3. 概览页会显示接入码。在客户端机器执行 `hufu connect <接入码>`，再在控制台批准返回的 8 位短码。
 
@@ -115,7 +115,7 @@ sh scripts/build.sh
 
 ## 状态与兼容性
 
-- 当前产品版本：**0.1.0**；版本规则见 [SEMANTIC.md](SEMANTIC.md)。
+- 当前产品版本：**0.2.0**；版本规则见 [SEMANTIC.md](SEMANTIC.md)。
 - Windows x64 桌面版与无头版已在真实 Windows 机器上验证。Linux、macOS 版本经过交叉编译，交叉编译不等于各平台实机验证。
 - Windows 桌面版需要 Microsoft Edge WebView2 Runtime；Linux、macOS 只运行无头服务端。
 - 数据库结构版本与启动器契约版本独立于产品版本管理。

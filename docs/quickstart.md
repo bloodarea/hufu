@@ -45,7 +45,7 @@ sh scripts/build.sh
 .\bin\windows-amd64\hufu.exe --version
 ```
 
-客户端版本输出构建时的提交标识（未打标签时为 `v0.1.0`）。`scripts/build.sh` 同时产出 Windows 原生桌面壳 `hufud-desktop`，以不带 `--web` 的 `serve` 启动；无头版本使用下文命令。
+`hufu --version` 输出当前产品版本（本版本为 `v0.2.0`）。`scripts/build.sh` 同时产出 Windows 原生桌面壳 `hufud-desktop`，以不带 `--web` 的 `serve` 启动；无头版本使用下文命令。
 
 ## 2. 密钥材料与数据目录
 

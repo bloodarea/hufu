@@ -7,7 +7,7 @@
 #
 # The unit runs as the unprivileged "hufu" account and never requires a
 # capability: both listeners use ports above 1023 (Admin 8443, tunnel 9443).
-# See deploy/README.md for the one-time bootstrap ordering.
+# See deploy/INSTALL.md for first-run administrator creation and enrolment ordering.
 
 [Unit]
 Description=Hufu credential gateway (Admin HTTPS console and mTLS device tunnel)

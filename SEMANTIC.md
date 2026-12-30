@@ -10,7 +10,7 @@
   CLI mirrors, and incompatible manifest metadata. Managed releases are
   immutable; never silently replace a different artefact with the same name.
 - A PRD/document revision is not a product version. Current source declares
-  0.1.0; no release number is inferred from an unavailable Git history.
+  0.2.0; no release number is inferred from an unavailable Git history.
 
 ---
 

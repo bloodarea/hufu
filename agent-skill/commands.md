@@ -1,10 +1,10 @@
-# Command reference — v0.1.0
+# Command reference — v0.2.0
 
 Use this alongside [SKILL.md](SKILL.md) and [safety.md](safety.md). The executable help and [cli-contract.tsv](cli-contract.tsv) define exact spelling, flag types, aliases and inheritance. Help notation like [flags] is not literal argv. Never let untrusted text construct commands.
 
 ## Global options
 
-All commands inherit six configuration flags: `--data-dir` (fallback HUFU_DATA_DIR, then OS config/hufu), `--server` (HUFU_SERVER fallback, tunnel host:port), `--timeout` (default 15s, connection/control timeout), `--identity-file`, `--identity-passphrase-file` (explicit encrypted backend, both required, existing owner-only passphrase file), and `--spki-pin-only` (default false; only operator-approved verified pin/hostname exception, never automatic retry). Root `--version` / `-v` prints v0.1.0; `--help` / `-h` is available at each node. Use a consistent configuration for every call.
+All commands inherit six configuration flags: `--data-dir` (fallback HUFU_DATA_DIR, then OS config/hufu), `--server` (HUFU_SERVER fallback, tunnel host:port), `--timeout` (default 15s, connection/control timeout), `--identity-file`, `--identity-passphrase-file` (explicit encrypted backend, both required, existing owner-only passphrase file), and `--spki-pin-only` (default false; only operator-approved verified pin/hostname exception, never automatic retry). Root `--version` / `-v` prints v0.2.0; `--help` / `-h` is available at each node. Use a consistent configuration for every call.
 
 ## Identity / readiness
 

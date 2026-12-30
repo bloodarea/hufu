@@ -180,14 +180,15 @@ install=$root/deploy/INSTALL.md
 readme=$root/deploy/README.md
 if [ -f "$install" ]; then
     # Every command the install guide tells an operator to run must exist.
-    ifgrep "$install" 'hufud bootstrap --data-dir' && pass 'INSTALL documents hufud bootstrap' || fail 'INSTALL does not document hufud bootstrap'
+    ifgrep "$install" 'hufud admin init' && pass 'INSTALL documents the supported administrator pre-creation step' || fail 'INSTALL does not document hufud admin init'
+    if grep -q 'hufud bootstrap' "$install"; then fail 'INSTALL documents the nonexistent hufud bootstrap command'; else pass 'INSTALL no longer documents hufud bootstrap'; fi
     ifgrep "$install" 'serve --web' && pass 'INSTALL documents serve --web' || fail 'INSTALL does not document serve --web'
     ifgrep "$install" 'HUFU_KEK_FILE' && pass 'INSTALL documents the KEK file source' || fail 'INSTALL does not document HUFU_KEK_FILE'
     ifgrep "$install" 'sha256sum -c' && pass 'INSTALL documents digest verification' || fail 'INSTALL does not document digest verification'
     ifgrep "$install" 'docker compose' && pass 'INSTALL documents the container path' || fail 'INSTALL does not document the container path'
-    ifgrep "$install" 'exec hufud' && pass 'INSTALL documents bootstrap inside the container' || fail 'INSTALL does not document the container bootstrap step'
-    # The old guidance was a password hash pre-seeded before first start; the
-    # bootstrap flow replaced it, and stale text would send operators back.
+    ifgrep "$install" 'exec hufud' && pass 'INSTALL documents administrator creation inside the container' || fail 'INSTALL does not document the container administrator step'
+    # Older guidance pre-seeded a password hash before first start; first-run
+    # creation replaced it, and stale text would send operators back.
     if grep -qi '预置.*密码哈希\|preseed.*password hash' "$install"; then
         fail 'INSTALL still claims a pre-seeded password hash is required'
     else

@@ -1,4 +1,4 @@
-# Hufu Agent Skill — v0.1.0 CLI compatibility
+# Hufu Agent Skill — v0.2.0 CLI compatibility
 
 Install the complete consumer package under your Agent's skill directory, with [SKILL.md](SKILL.md) as its entry point. Obtain the matching Hufu executable separately from the operator or trusted distribution. In a Windows bundle keep hufu.exe beside its runtime folder. No source checkout or operator secrets are required by the Skill itself.
 

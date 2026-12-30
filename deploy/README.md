@@ -55,14 +55,20 @@ Do not read a green `scripts/verify-deploy.sh` run as container validation
 unless the container phase actually executed. The script prints which phases
 ran.
 
-## First-run requirement that still applies
+## First-run behavior
 
-The headless console does **not** create the first administrator
-automatically. That is deliberate: a build without a native host must never
-inherit the passwordless desktop entry, or anyone who can reach the port would
-become administrator. The first account comes from a bootstrap step run locally
-under the same account and data directory, and its one-time code is entered in
-the browser. See [INSTALL.md](INSTALL.md) for the ordering.
+A headless service never inherits the passwordless desktop entry, and later
+logins to the HTTPS console still require the administrator credential. On a
+fresh deployment, a genuine loopback client on the server host may open the
+console and receive the first administrator plus an initial session
+automatically; that session can reveal the generated login key once, within 15
+minutes. Remote or proxied callers never trigger creation.
+
+Container port mappings arrive through the Docker network rather than loopback
+inside the container, so create the administrator there with
+`hufud admin init --username admin` inside the running service's environment.
+The same command pre-creates the account on any headless host. See
+[INSTALL.md](INSTALL.md) for the ordering.
 
 ## Secrets
 

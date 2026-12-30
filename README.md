@@ -76,7 +76,7 @@ Hufu keeps the long-lived secret on the server, separates device approval from r
 
 ### Windows desktop
 
-1. Download `hufu-0.1.0-windows-desktop-amd64.zip` from [Releases](https://github.com/bloodarea/hufu/releases), extract it, and start `hufud-desktop.exe`. Keep `hufu.exe` and the `runtime\` folder beside it. Microsoft Edge WebView2 Runtime is required.
+1. Download `hufu-0.2.0-windows-desktop-amd64.zip` from [Releases](https://github.com/bloodarea/hufu/releases), extract it, and start `hufud-desktop.exe`. Keep `hufu.exe` and the `runtime\` folder beside it. Microsoft Edge WebView2 Runtime is required.
 2. On first launch Hufu starts the embedded service, creates a protected KEK under `%APPDATA%\hufu`, provisions the first administrator, and opens the console already signed in.
 3. The overview page shows an access code. On the client machine run `hufu connect <access-code>`, then approve the returned 8-digit code in the console.
 
@@ -115,7 +115,7 @@ Continue with the [Quick start](docs/quickstart.md) for device enrollment, the f
 
 ## Status and Compatibility
 
-- Current product version: **0.1.0**; versioning follows [SEMANTIC.md](SEMANTIC.md).
+- Current product version: **0.2.0**; versioning follows [SEMANTIC.md](SEMANTIC.md).
 - Windows x64 desktop and headless builds have been exercised on real Windows machines. Linux and macOS builds are cross-compiled; cross-compilation is not a claim of runtime testing on every platform.
 - The Windows desktop requires Microsoft Edge WebView2 Runtime. Linux and macOS run the headless server only.
 - Database schema version and launcher contract version are tracked separately from the product version.

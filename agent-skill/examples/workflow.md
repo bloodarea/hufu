@@ -12,7 +12,7 @@ hufu --data-dir "$CLIENT_DIR" --server "$TUNNEL" status --json
 hufu --data-dir "$CLIENT_DIR" --server "$TUNNEL" status --connect --json
 ```
 
-Continue only with v0.1.0, matching server, trusted=true, identity=present and connection=connected. If not enrolled, operator copies access code from their local Hufu console over an independently trusted channel. Pass it directly to the CLI once (do not record in script or transcript).
+Continue only with v0.2.0, matching server, trusted=true, identity=present and connection=connected. If not enrolled, operator copies access code from their local Hufu console over an independently trusted channel. Pass it directly to the CLI once (do not record in script or transcript).
 
 ```sh
 hufu --data-dir "$CLIENT_DIR" connect "$ACCESS_CODE" --json

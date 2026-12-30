@@ -1,7 +1,7 @@
 ---
 name: hufu
 description: Use the Hufu CLI for approved device enrollment, managed Git, package registries, OCI images, model downloads and short-lived credentials. Always use Hufu authorization for managed resources; stop on denial and never fall back to direct access.
-version: v0.1.0
+version: v0.2.0
 ---
 
 # Hufu client skill
@@ -14,7 +14,7 @@ For every Hufu-managed resource, use only the authorized Hufu route. **Fail clos
 
 ## Start here (existing or new device)
 
-1. Locate the trusted executable installed by the operator (`hufu` on PATH; Windows may require the full path to hufu.exe with its runtime folder). Run `hufu --version`. It must match this Skill's v0.1.0; on mismatch stop and obtain the matching Skill; never guess flags.
+1. Locate the trusted executable installed by the operator (`hufu` on PATH; Windows may require the full path to hufu.exe with its runtime folder). Run `hufu --version`. It must match this Skill's v0.2.0; on mismatch stop and obtain the matching Skill; never guess flags.
 2. Obtain the **tunnel** endpoint (host:port), intended client configuration directory, managed provider ID, exact resource and requested action from the operator. Do not assume an admin HTTPS port, guess provider IDs, or request upstream secrets. Use the same endpoint, data directory, and identity backend for every call. Run `hufu --data-dir CLIENT_DIR --server TUNNEL status --json` first; placeholders must be replaced.
 3. If already enrolled and trusted, probe `hufu --data-dir CLIENT_DIR --server TUNNEL status --connect --json`. Continue only if `trusted=true`, `identity=present` and `connection=connected`. Exit zero alone is not proof: connection may be unavailable. Connectivity is not resource authorization.
 4. If not enrolled, prefer `hufu --data-dir CLIENT_DIR connect ACCESS_CODE --json`, with an out-of-band code copied by the operator from the server's local console. Use result.server for subsequent calls; avoid a conflicting HUFU_SERVER. Alternatively, independently verify the tunnel SPKI, run `trust add --server TUNNEL --pin TUNNEL_PIN --json` with the same data directory, then `bind --json` with the same endpoint. Enrollment returns a pending eight-digit code; give it only to the authorized administrator for manual approval, then separately request the necessary policy. Do not keep generating codes, replace keys/pins, or approve yourself. Retry the status probe only after the operator confirms approval. Use the OS keyring; if unavailable, stop unless the operator explicitly provisions both encrypted identity flags and an owner-only passphrase file.

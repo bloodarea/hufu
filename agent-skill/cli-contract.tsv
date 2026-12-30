@@ -224,4 +224,4 @@ usage|serve|hufu serve --provider <id> [--driver npm|pypi|cargo|oci] [flags]
 usage|status|hufu status [flags]
 usage|trust add|hufu trust add [flags]
 usage|trust|hufu trust [command]
-version|v0.1.0
+version|v0.2.0

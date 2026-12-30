@@ -1,4 +1,4 @@
-# hufu v0.1.0 CLI
+# hufu v0.2.0 CLI
 
 客户端命令、参数和类型以实际 `hufu --help` 及 [机器可校验 CLI 合约](../agent-skill/cli-contract.tsv) 为准。自动化调用者还可使用 [Agent Skill](../agent-skill/SKILL.md)。初次部署见 [快速上手](quickstart.md)。
 
@@ -17,7 +17,7 @@ hufu [command]
 | `--identity-file <path>` | 显式选用加密的客户端设备身份文件；必须和下面的参数一同提供。 |
 | `--identity-passphrase-file <path>` | 只从当前用户独享的文件读取解锁口令。 |
 | `--help`, `-h` | 查看命令帮助。 |
-| `--version`, `-v` | 仅根命令提供，输出 `v0.1.0`。 |
+| `--version`, `-v` | 仅根命令提供，输出 `v0.2.0`。 |
 
 配置参数可被子命令继承。`trust add` 有自己的必填 `--server`，必须放在 `trust add` 之后。以下使用 `hufu` 表示 PATH 中的可执行文件；PowerShell 当前目录运行时改用 `.\hufu.exe`。尖括号中的内容需要替换为实际值。
 
