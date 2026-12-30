@@ -22,6 +22,8 @@ Hufu (虎符) is a self-hosted credential gateway for individual developers and 
 
 The project ships a headless server with a browser admin console, a Windows desktop application that embeds the same console, and a `hufu` CLI with a distributable Agent Skill.
 
+**What is Ed25519?** It is a public-key digital signature algorithm. Hufu gives each device a unique key pair: the private key stays on the device, while the server uses its public key to verify a signed challenge and prove that the device holds the corresponding private key. This authenticates the device; administrator approval and resource policies still determine what it may access. Ed25519 is for signatures, not encryption, and does not expose the upstream credentials.
+
 
 ## Three Applications, One Trust Model
 
@@ -48,7 +50,7 @@ The project ships a headless server with a browser admin console, a Windows desk
   </tr>
 </table>
 
-All three icons use the bronze tiger tally, with a monitor, server rack, and terminal distinguishing their roles. **Desktop and Server are two deployment forms of the same gateway; the CLI is its client.** Use Desktop for a local Windows workstation, Server for long-running self-hosting, and CLI on the devices that need access. Both Windows editions include the matching CLI.
+**Desktop and Server are two deployment forms of the same gateway; the CLI is its client.** Use Desktop for a local Windows workstation, Server for long-running self-hosting, and CLI on the devices that need access. Both Windows editions include the matching CLI.
 
 
 ## Problem
