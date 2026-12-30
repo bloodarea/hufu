@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,8 @@ import (
 )
 
 const feed = "https://api.github.com/repos/bloodarea/hufu/releases?per_page=30"
+const feedPageSize = 30
+const feedMaxPages = 10
 const releases = "https://github.com/bloodarea/hufu/releases/"
 
 type asset struct {
@@ -157,18 +160,35 @@ func (m *Manager) latest(ctx context.Context) (release, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	r, e := m.request(ctx, feed)
-	if e != nil {
-		return release{}, e
-	}
-	defer r.Body.Close()
-	b, e := readBounded(r.Body, 1<<20)
-	if e != nil {
-		return release{}, e
-	}
+	// Generate page URLs from the fixed repository feed; never follow a server-
+	// supplied Link URL. Bound the scan and fail rather than report an
+	// incomplete search as the latest release.
 	var l []release
-	if json.Unmarshal(b, &l) != nil {
-		return release{}, errors.New("update_feed_invalid")
+	for page := 1; page <= feedMaxPages; page++ {
+		raw := feed
+		if page > 1 {
+			raw += "&page=" + strconv.Itoa(page)
+		}
+		r, e := m.request(ctx, raw)
+		if e != nil {
+			return release{}, e
+		}
+		b, e := readBounded(r.Body, 1<<20)
+		r.Body.Close()
+		if e != nil {
+			return release{}, e
+		}
+		var rows []release
+		if json.Unmarshal(b, &rows) != nil || rows == nil || len(rows) > feedPageSize {
+			return release{}, errors.New("update_feed_invalid")
+		}
+		l = append(l, rows...)
+		if len(rows) < feedPageSize {
+			break
+		}
+		if page == feedMaxPages {
+			return release{}, errors.New("update_feed_page_limit")
+		}
 	}
 	best, ok := pick(l, version.Version)
 	if !ok {

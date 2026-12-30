@@ -11,4 +11,4 @@ safety.md
 examples/commands.tsv
 examples/help-check.sh
 examples/workflow.md
-evidence/verification.md
+examples/verification.md

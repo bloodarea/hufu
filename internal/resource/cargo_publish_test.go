@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
+	"github.com/bloodarea/hufu/internal/privatefile"
 	"io"
+	"os"
 	"testing"
 )
 
@@ -42,8 +44,18 @@ func TestCargoPublishPayloadIdentifiesExactCrate(t *testing.T) {
 	const entry = "serde-1.0.0/Cargo.toml"
 	const manifest = "[package]\nname = \"serde\"\nversion = \"1.0.0\"\n"
 	valid := makeBody(meta, entry, manifest)
-	if name, wire, err := ParseCargoPublish(bytes.NewReader(valid), int64(len(valid))); err != nil || name != "serde" || !bytes.Equal(wire, valid) {
+	name, wire, err := ParseCargoPublish(bytes.NewReader(valid), int64(len(valid)))
+	if err != nil || name != "serde" {
 		t.Fatal("valid scoped publish rejected", err)
+	}
+	defer os.Remove(wire.Name())
+	defer wire.Close()
+	if err := privatefile.Verify(wire.Name()); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := io.ReadAll(wire)
+	if err != nil || !bytes.Equal(replay, valid) {
+		t.Fatal("wire replay changed", err)
 	}
 	for _, tc := range []struct {
 		name string
@@ -62,5 +74,20 @@ func TestCargoPublishPayloadIdentifiesExactCrate(t *testing.T) {
 				t.Fatal("accepted ambiguous upload")
 			}
 		})
+	}
+}
+
+func TestCargoUploadReadFailureRemovesPrivateSpool(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TEMP", dir)
+	t.Setenv("TMP", dir)
+	t.Setenv("TMPDIR", dir)
+	_, file, err := ParseCargoPublish(bytes.NewReader([]byte("truncated")), 64)
+	if err == nil || file != nil {
+		t.Fatal("incomplete upload accepted")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("temporary upload not removed: %v", err)
 	}
 }

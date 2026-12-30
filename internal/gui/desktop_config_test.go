@@ -46,3 +46,18 @@ func TestDesktopBridgeOnlyTrustedMainAdminDocument(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeBootstrapCapabilityIsScoped(t *testing.T) {
+	// Synthetic fixture, deliberately never stored or rendered as a public property.
+	script := desktopBootstrap("https://127.0.0.1:8443", "synthetic-grant")
+	for _, required := range []string{"location.origin!==origin", "window.top!==window", "const value=grant;grant=''", "redirect:'error'", "/api/v1/auth/desktop-session", "authenticate:authenticate"} {
+		if !strings.Contains(script, required) {
+			t.Fatal("missing native grant restriction")
+		}
+	}
+	for _, forbidden := range []string{"localStorage", "sessionStorage", "window.grant", "console.log", "capability="} {
+		if strings.Contains(script, forbidden) {
+			t.Fatal("grant is exposed outside the private bootstrap")
+		}
+	}
+}

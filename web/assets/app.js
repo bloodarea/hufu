@@ -123,12 +123,46 @@ function passwordField({fresh = false} = {}) {
 function confirmAction(title, description, path, method = 'POST', body = {}, stepUp = false, after = refreshCurrent, fresh = false) {
   modal(title, [help(description), ...(stepUp ? [passwordField({fresh})] : [])], async form => {
     if (stepUp) await recheck(form);
-    await api.request(path, { method, body }); await after(); toast('操作已完成');
+    let pending = false;
+    try { await api.request(path, { method, body }); }
+    catch (error) { if (!error?.stateCommittedEffectPending) throw error; pending = true; }
+    try { if (await after() === false) throw new FormInputError('状态回读未完成'); }
+    catch (error) {
+      if (error?.status === 401) { showLogin(); return; }
+      toast(pending ? '状态已提交，回收待处理；状态回读失败，请刷新核对。' : '操作已受理；状态回读失败，请刷新核对。');
+      return;
+    }
+    toast(pending ? '状态已提交，回收待处理；请在列表中查看最新状态。' : '操作已完成');
   }, '确认操作', true);
 }
 async function optionalLoad(path, target, callback, onFailure) {
   try { const data = await api.request(path); callback(data); }
   catch (error) { if (error.status === 401) throw error; if (onFailure) onFailure(error); else empty(target, errorMessage(error)); }
+}
+// Load complete management collections through bounded server pages. Selectors and
+// local searches must see the same full collection, not just its first page.
+async function loadCollection(path, key) {
+  let offset = 0, first, rows = [];
+  const ids = new Set();
+  for (;;) {
+    const page = await api.request(path, {query:{limit:100, offset}});
+    if (first === undefined) first = page;
+    const values = list(page,key);
+    if (!Array.isArray(page) && Object.hasOwn(page ?? {}, 'next_offset')) {
+      for (const value of values) {
+        if (!value?.id || ids.has(value.id)) throw new FormInputError('列表在读取时发生变化，请刷新后重试。');
+        ids.add(value.id); rows.push(value);
+      }
+      if (page.next_offset === null) return {...first,[key]:rows};
+      if (!Number.isSafeInteger(page.next_offset) || page.next_offset <= offset || !values.length) throw new FormInputError('服务端分页响应异常，请重试。');
+      offset = page.next_offset;
+    } else if (offset === 0) return page;
+    else throw new FormInputError('服务端分页响应不完整，请重试。');
+  }
+}
+async function optionalCollection(path,key,target,callback,onFailure) {
+  try { callback(await loadCollection(path,key)); return true; }
+  catch(error) { if (error?.status===401) throw error; if(onFailure) onFailure(error); else empty(target,errorMessage(error)); return false; }
 }
 function gateway(data) {
   const g = data?.gateway ?? data ?? {}; const tunnel = g.tunnel_address ?? g.tunnel_addr ?? g.tunnel ?? '—';
@@ -172,6 +206,7 @@ function gateway(data) {
   for (const [id, keys] of Object.entries({ metricDevices: ['active_devices'], metricPending: ['pending_requests', 'pending_devices'], metricCredentials: ['active_credentials'], metricAllow: ['today_allow'], metricDeny: ['today_deny'] })) text(id, keys.map(k => m[k]).find(v => v !== undefined) ?? '—');
   const pending = m.pending_requests ?? m.pending_devices;
   state.homeGateway = ok ? true : typeof g.status === 'string' || g.tunnel_online === false ? false : null;
+  syncLocalEnrollment(safeCode);
   state.homeDevices = Number.isSafeInteger(m.active_devices) && m.active_devices >= 0 ? m.active_devices : null;
   state.homePending = Number.isSafeInteger(pending) && pending >= 0 ? pending : null;
   renderHome();
@@ -250,7 +285,7 @@ function auditRows(id, events) {
     const deviceLabel = subject?.name ?? subject?.hostname ?? event.device_id;
     const providerLabel = provider?.name ?? event.provider_id;
     const where = [deviceLabel && `设备：${deviceLabel}`, providerLabel && `平台：${providerLabel}`, event.resource && `目标：${event.resource}`].filter(Boolean).join(' · ');
-    main.append(node('span', 'call-title', auditTitles[kind] ?? '访问或管理操作'), node('span', 'call-meta', where || '本机管理台'));
+    main.append(node('span', 'call-title', auditTitles[kind] ?? '访问或管理操作'), node('span', 'call-meta', where || (event.actor_type === 'admin' ? '管理员操作' : event.actor_type === 'device' ? '设备操作（未提供归属）' : event.actor_type === 'system' ? '系统操作' : '来源未提供')));
     if (id === 'auditList' && event.reason && ['DENY', 'ERROR'].includes(outcome)) main.append(node('span', 'call-meta audit-reason', `原因：${auditReasons[event.reason] ?? event.reason}`));
     const displayOutcome = badge(outcome); displayOutcome.textContent = auditOutcomes[outcome] ?? '未提供结果';
     const marker = node('i', 'call-kind ' + String(outcome).toLowerCase()); marker.setAttribute('aria-hidden', 'true');
@@ -266,7 +301,7 @@ function auditRows(id, events) {
 }
 async function loadOverview() {
   await Promise.all([
-    optionalLoad('/overview', 'overviewActivity', data => { gateway(data); if (data?.recent_events) auditRows('overviewActivity', data.recent_events); }, error => { state.homePending = null; state.homeGateway = null; state.homeDevices = null; renderHome(); empty('overviewActivity', errorMessage(error)); }),
+    optionalLoad('/overview', 'overviewActivity', data => gateway(data), () => { state.homePending = null; state.homeGateway = null; state.homeDevices = null; syncLocalEnrollment(false); renderHome(); }),
     optionalLoad('/kill-switch', 'killState', renderKill, () => renderKill(null)),
     optionalLoad('/audit?limit=6', 'overviewActivity', data => auditRows('overviewActivity', list(data, 'events'))),
   ]);
@@ -344,7 +379,7 @@ function renderDevices() {
     details.append(detailActions);
     const info = node('details', 'device-technical fade-disclosure');
     const values = node('dl', 'device-facts');
-    for (const [label, value] of [['主机名', d.hostname], ['指纹', d.fingerprint], ['IP 地址', d.last_ip ?? d.ip]]) {
+    for (const [label, value] of [['主机名', d.hostname], ['指纹', d.fingerprint]]) {
       values.append(node('dt', '', label), node('dd', '', value || '—'));
     }
     info.append(node('summary', 'text', '设备识别信息'), values);
@@ -357,9 +392,14 @@ function renderDevices() {
   }));
 }
 async function loadDevices() {
-  await optionalLoad('/devices', 'deviceList', data => {
+  return optionalCollection('/devices','devices', 'deviceList', data => {
     // C9 v1.1 uses pending_bind_requests; retain older console payloads only as fallbacks.
     const all = list(data, 'devices'); state.pending = data?.pending_bind_requests ?? data?.pending ?? data?.pending_requests ?? all.filter(d => d.status === 'pending'); state.devices = all.filter(d => d.status !== 'pending'); renderDevices(); fillFilters();
+  }, error => {
+    state.devices = []; state.pending = [];
+    setDeviceSurfaceVisible('pendingSection',false); setDeviceSurfaceVisible('deviceStartGuide',false);
+    empty('pendingList',''); $('sidePending').hidden=true; text('deviceCount','');
+    empty('deviceList',errorMessage(error)); fillFilters();
   });
 }
 function fillSelect(id, values, label, all = true) {
@@ -696,7 +736,7 @@ async function showSavedProviderWizard(id, label, choice, oauth = false) {
   if (state.view !== 'providers') return;
   showProviderNext(id, label, null, choice, oauth);
   const [hasDevice] = await Promise.all([
-    api.request('/devices').then(d => {
+    loadCollection('/devices','devices').then(d => {
       state.devices = list(d,'devices').filter(device => device.status !== 'pending');
       return state.devices.some(device => device.status === 'active');
     }, () => null),
@@ -945,7 +985,7 @@ async function loadSessions() {
   } catch (error) { empty('sessionList', errorMessage(error)); }
 }
 
-async function loadProviders() { await optionalLoad('/providers', 'providerList', data => { state.providers = list(data, 'providers'); renderProviders(); fillFilters(); }); }
+async function loadProviders() { return optionalCollection('/providers','providers','providerList', data => { state.providers = list(data, 'providers'); renderProviders(); fillFilters(); },error=>{state.providers=[];empty('providerList',errorMessage(error));fillFilters();}); }
 function actionsOf(policy) { if (Array.isArray(policy.actions)) return policy.actions; try { return JSON.parse(policy.actions_json ?? '[]'); } catch { return []; } }
 function policyForm(policy, preferredProvider, fromNewProvider = false) {
   const devices = state.devices.filter(d => fromNewProvider ? d.status === 'active' : d.status !== 'revoked');
@@ -1037,7 +1077,7 @@ function renderPolicies() {
     item.querySelector('.row-main').append(chips); return item;
   }));
 }
-async function loadPolicies() { await optionalLoad('/policies', 'policyList', data => { state.policies = list(data, 'policies'); renderPolicies(); }); }
+async function loadPolicies() { return optionalCollection('/policies','policies','policyList', data => { state.policies = list(data, 'policies'); renderPolicies(); },error=>{state.policies=[];text('policyCount','');empty('policyList',errorMessage(error));}); }
 function auditQuery() {
   const query = new URLSearchParams();
   for (const [id, key] of [['auditDecision', 'decision'], ['auditDevice', 'device_id'], ['auditProvider', 'provider_id'], ['auditFrom', 'from'], ['auditTo', 'to']]) {
@@ -1045,36 +1085,86 @@ function auditQuery() {
   }
   query.set('limit', '200'); return query.toString();
 }
-async function loadAudit() { await optionalLoad('/audit?' + auditQuery(), 'auditList', data => { state.audit = list(data, 'events'); auditRows('auditList', state.audit); }); }
+let auditEpoch = 0, auditSnapshotQuery = null;
+function invalidateAudit() {
+  auditEpoch++; auditSnapshotQuery = null; state.audit = [];
+  $('exportAuditJSON').disabled = $('exportAuditCSV').disabled = true;
+}
+async function loadAudit() {
+  invalidateAudit();
+  const run = auditEpoch, query = auditQuery();
+  empty('auditList','正在读取访问记录…');
+  try {
+    const data = await api.request('/audit', {query:new URLSearchParams(query)});
+    if (run !== auditEpoch || query !== auditQuery()) return;
+    state.audit = list(data,'events'); auditSnapshotQuery = query;
+    auditRows('auditList', state.audit);
+    $('exportAuditJSON').disabled = $('exportAuditCSV').disabled = !state.audit.length;
+  } catch(error) {
+    if (run !== auditEpoch) return;
+    empty('auditList',errorMessage(error));
+    if(error?.status===401) throw error;
+  }
+}
 async function loadCredentials() {
-  await optionalLoad('/credentials', 'credentialList', data => {
+  return optionalCollection('/credentials','credentials','credentialList', data => {
     state.credentials = list(data, 'credentials');
     text('credentialCount', state.credentials.length ? `${state.credentials.length} 条` : '');
     if (!state.credentials.length) return empty('credentialList', '暂无活跃短期凭据');
     $('credentialList').replaceChildren(...state.credentials.map(c => row(c.kind ?? c.type ?? 'short_token', `${c.device_id ?? '—'} → ${c.provider_id ?? '—'} · 重试 ${c.retry_count ?? 0} 次`, [badge(c.status), countdown(c.expires_at), ...(['revoke_pending', 'active'].includes(c.status) && c.revoke_supported !== false ? [button('重试撤销', () => confirmAction('手动重试撤销', '向服务端撤销队列发起重试，不返回任何短票或撤销句柄。', `/credentials/${idPath(c.id)}/retry-revoke`, 'POST', {}, true, loadCredentials))] : [])])));
-  });
+  }, error => { state.credentials = []; text('credentialCount',''); empty('credentialList',errorMessage(error)); });
+}
+function closeEvents() {
+  clearTimeout(openEvents.reload); clearTimeout(openEvents.retry);
+  state.source?.close(); state.source = null;
 }
 function openEvents() {
   if (state.source) return;
-  // Retain this same EventSource on error: the browser reconnects and sends Last-Event-ID.
   const source = new EventSource('/api/v1/events'); state.source = source;
-  source.onopen = () => { text('sseStatus', '● 自动更新'); $('sseStatus').classList.add('ok'); };
-  source.onerror = () => { text('sseStatus', '○ 刷新中断，正在重新连接…'); $('sseStatus').classList.remove('ok'); };
+  const current = () => state.source === source;
+  // The tiny stream projection is only a refresh trigger. Never mix incomplete
+  // event payloads/stream cursors into the authoritative REST audit snapshot.
+  const reload = () => {
+    if (!current()) return;
+    clearTimeout(openEvents.reload);
+    openEvents.reload = setTimeout(() => {
+      if (!current()) return;
+      if (state.view === 'audit') safely(loadAudit);
+      else if (state.view === 'overview') safely(loadOverview);
+    }, 250);
+  };
+  const recover = () => {
+    if (!current()) return;
+    closeEvents();
+    text('sseStatus','○ 记录连接断档，正在恢复…'); $('sseStatus').classList.remove('ok');
+    // Delay repeated failures (e.g. session expiry); new instances have no old cursor.
+    openEvents.retry = setTimeout(async () => {
+      if (!state.session || state.source) return;
+      if (state.view === 'audit') await safely(loadAudit);
+      else if (state.view === 'overview') await safely(loadOverview);
+      if (state.session && !state.source) openEvents();
+    },1000);
+  };
+  source.onopen = () => { if (!current()) return; text('sseStatus', '● 自动更新'); $('sseStatus').classList.add('ok'); reload(); };
+  source.onerror = () => {
+    if (!current()) return;
+    if (source.readyState === EventSource.CLOSED) return recover();
+    text('sseStatus', '○ 刷新中断，正在重新连接…'); $('sseStatus').classList.remove('ok');
+  };
+  source.addEventListener('gap', recover);
   source.addEventListener('audit', event => {
     try {
       const value = JSON.parse(event.data);
       if (!['id', 'time', 'kind', 'outcome'].every(key => typeof value[key] === 'string') || Object.keys(value).some(key => !['id', 'time', 'kind', 'outcome', 'correlation_id'].includes(key))) return;
       if (value.correlation_id !== undefined && typeof value.correlation_id !== 'string') return;
       if (event.lastEventId && event.lastEventId !== value.id) return;
-      const filterActive = ['auditDecision', 'auditDevice', 'auditProvider', 'auditFrom', 'auditTo'].some(id => $(id).value);
-      if (filterActive || state.view === 'audit') { clearTimeout(openEvents.reload); openEvents.reload = setTimeout(() => safely(loadAudit), 250); return; }
-      state.audit = [value, ...state.audit.filter(e => e.id !== value.id)].slice(0, 200); auditRows('auditList', state.audit);
-      if (state.view === 'overview') auditRows('overviewActivity', state.audit.slice(0, 6));
+      reload();
     } catch { /* malformed events are discarded without logging payloads */ }
   });
 }
 function exportAudit(format) {  // Fixed safe projection. Never export arbitrary server fields or credential records.
-  const keys = ['id', 'time', 'kind', 'outcome', 'decision', 'device_id', 'provider_id', 'resource', 'reason'];
+  if (auditSnapshotQuery !== auditQuery() || !state.audit.length) return;
+  const keys = ['id', 'time', 'kind', 'outcome', 'decision', 'actor_type', 'device_id', 'provider_id', 'resource', 'reason'];
   const records = state.audit.map(e => Object.fromEntries(keys.map(k => [k, clean(e[k] ?? '')])));
   const csvCell = value => '"' + (/^[=+@\-\t\r]/.test(value) ? "'" : '') + value.replaceAll('"', '""') + '"';
   const value = format === 'json' ? JSON.stringify(records, null, 2) : [keys.join(','), ...records.map(r => keys.map(k => csvCell(r[k])).join(','))].join('\r\n');
@@ -1292,7 +1382,7 @@ async function loadSettings() {
   state.totpEnabled = undefined; $('manageTotp').disabled = true;
   await optionalLoad('/settings', 'sessionList', data => {
     const s = data ?? {}; const security = s.security ?? s;
-    text('passkeyStatus', s.passkey?.enabled ? '已启用' : '未启用'); text('passkeyReason', s.passkey?.enabled ? '可以使用已登记的通行密钥登录。' : '尚未设置通行密钥，请用管理员登录密钥登录。');
+    text('passkeyStatus', s.passkey?.enabled ? '已启用' : '未启用'); text('passkeyReason', s.passkey?.enabled ? '可以使用已登记的通行密钥登录。' : '当前部署未提供通行密钥登录，请用管理员登录密钥登录。');
     state.totpEnabled = security.totp_enabled;
     text('totpStatus', state.totpEnabled === true ? '已开启：输入登录密钥后，还要填手机验证器上的 6 位数字。'
       : state.totpEnabled === false ? '未开启：只需登录密钥。多人或远程使用时，建议开启。' : '暂时无法读取状态');
@@ -1360,7 +1450,7 @@ function showLogin() {
   resetUpdate();
   text('aboutVersion', '—'); text('sideVersion', '—');
   hideCredentialPanel();
-  state.session = null; state.initialCredentialsSaved = false; state.source?.close(); state.source = null;
+  state.session = null; state.initialCredentialsSaved = false; closeEvents(); invalidateAudit();
   state.devices = []; state.pending = []; state.providers = []; state.policies = []; state.audit = []; state.credentials = [];
   closeModal(true);
   consoleState('login');
@@ -1382,6 +1472,7 @@ async function bootstrap() {
   let setup;
   try { setup = await api.request('/auth/bootstrap'); }
   catch (error) { if (![404, 501].includes(error?.status)) throw error; }
+  $('passkeyLogin').hidden = setup?.passkey_enabled !== true;
   if (setup?.required === true) {
     try { await api.request('/auth/first-run', { method: 'POST', body: {} }); }
     catch (error) {
@@ -1392,10 +1483,15 @@ async function bootstrap() {
     // with a desktop-only request on the headless Web listener.
     return connect();
   }
-  // The native host marker can arrive after this module. Let the server decide
-  // whether desktop-session is available rather than guessing in the UI.
-  try { await api.request('/auth/desktop-session', { method: 'POST' }); }
-  catch (error) { if (![401, 403, 404, 501].includes(error?.status)) throw error; }
+  // Only the native closure possesses the one-time desktop authentication proof.
+  if (new URLSearchParams(location.search).get('host') === 'desktop') {
+    if (!window.__hufuDesktopReady && !window.hufuDesktop?.authenticate) await new Promise(resolve => {
+      const timer = setTimeout(resolve, 4000);
+      window.addEventListener('hufu:desktop-ready', () => { clearTimeout(timer); resolve(); }, {once:true});
+    });
+    try { await window.hufuDesktop?.authenticate?.(); }
+    catch (error) { if (![401,403,404,501].includes(error?.status)) throw error; }
+  }
   return connect();
 }
 async function startConsole() {
@@ -1405,7 +1501,7 @@ async function startConsole() {
   $('retryStartup').hidden = true;
   try { await bootstrap(); }
   catch (error) {
-    if (error?.status === 401) { showLogin(); return; }
+    if (error?.status === 401) { showLogin(); if (window.hufuDesktop && new URLSearchParams(location.search).get('host') === 'desktop') text('loginMessage','请使用管理员登录密钥登录；如需本机自动登录，请重新打开虎符。'); return; }
     consoleState('error');
     text('apiStatus', '连接失败');
     text('startupTitle', '暂时无法连接管理台');
@@ -1517,7 +1613,10 @@ document.querySelectorAll('[data-theme-choice]').forEach(b => b.addEventListener
 $('themeQuick').addEventListener('click', () => { const choices = ['system', 'light', 'dark']; setTheme(choices[(choices.indexOf(prefs.get('theme', 'system')) + 1) % 3]); });
 $('highContrast').addEventListener('change', e => setAccessibility('contrast', e.target.checked));
 $('reducedMotion').addEventListener('change', e => setAccessibility('motion', e.target.checked));
-$('sideGateway').addEventListener('click', () => navigate('overview'));
+$('sideGateway').addEventListener('click', () => {
+  navigate('overview'); $('homeDetails').open = true;
+  $('homeDetails').querySelector('summary')?.focus();
+});
 const qrToggleButton = $('qrToggle');
 if (qrToggleButton) qrToggleButton.addEventListener('click', () => {
   state.showQr = !state.showQr;
@@ -1539,12 +1638,19 @@ $('copyAccessCode').addEventListener('click', () => safely(async () => { await n
 $('copyAccessCommand').addEventListener('click', () => safely(async () => { await navigator.clipboard.writeText($('accessCommand').textContent); toast('已复制首次连接命令'); }));
 // One-click local enrollment. Only the native desktop host implements this, so
 // the button stays disabled in a browser where no host can run the CLI.
-if (typeof window.chrome?.webview?.postMessage === 'function') { $('enrollLocal').disabled = false; $('chooseCli').disabled = false; }
+function syncLocalEnrollment(safeCode = !$('copyAccessCode').disabled) {
+  const hosted = typeof window.chrome?.webview?.postMessage === 'function';
+  $('enrollLocal').disabled = !hosted || !safeCode || state.homeGateway !== true || state.enrolling === true;
+  $('chooseCli').disabled = !hosted;
+}
+syncLocalEnrollment(false);
+window.addEventListener('hufu:desktop-ready', () => syncLocalEnrollment());
 // The operator can point the desktop at a CLI installed elsewhere; the host opens
 // the file dialog and validates the selection, so the page never supplies a path.
 $('chooseCli').addEventListener('click', () => {
-  window.chrome.webview.postMessage('hufu:cli:choose');
   const state = $('cliPathState'); state.hidden = false; text('cliPathState', '正在打开文件对话框…');
+  try { window.chrome.webview.postMessage('hufu:cli:choose'); }
+  catch { text('cliPathState','无法打开文件对话框，请重试。'); }
 });
 window.addEventListener('hufu:cli-path', event => {
   const detail = event?.detail;
@@ -1559,8 +1665,10 @@ window.addEventListener('hufu:cli-path', event => {
 });
 $('enrollLocal').addEventListener('click', () => {
   const code = $('accessCode').textContent;
-  if (!/^HU1-[0-9A-Z-]{8,}$/.test(code)) return;
-  window.chrome.webview.postMessage('hufu:enroll:' + code);
+  if (!/^HU1-[0-9A-Z-]{8,}$/.test(code) || $('enrollLocal').disabled) return toast('接入码或连接服务暂不可用，请刷新后重试。');
+  try { window.chrome.webview.postMessage('hufu:enroll:' + code); }
+  catch { return toast('本机接入未发起，请检查桌面服务。'); }
+  state.enrolling = true; syncLocalEnrollment();
   const status = $('enrollStatus'); status.hidden = false;
   const result = $('enrollResult'); if (result) result.hidden = false;
   clearPairingHint();
@@ -1571,6 +1679,7 @@ $('enrollLocal').addEventListener('click', () => {
 window.addEventListener('hufu:enroll-result', event => {
   const result = event?.detail;
   if (!result || typeof result !== 'object') return;
+  state.enrolling = false; syncLocalEnrollment();
   const status = $('enrollStatus'); status.hidden = false;
   const box = $('enrollResult'); if (box) box.hidden = false;
   const code = typeof result.approvalCode === 'string' && /^[0-9]{8}$/.test(result.approvalCode) ? result.approvalCode : '';
@@ -1625,6 +1734,7 @@ $('addProvider').addEventListener('click', () => providerForm()); $('addPolicy')
 $('providerSearch').addEventListener('input', renderProviders);
 for (const id of ['policyDeviceFilter', 'policyProviderFilter']) $(id).addEventListener('change', renderPolicies);
 $('auditDecision').addEventListener('change', () => safely(loadAudit));
+for (const id of ['auditDevice','auditProvider','auditFrom','auditTo']) $(id).addEventListener('input', () => { invalidateAudit(); empty('auditList','筛选条件已变化，请应用筛选。'); });
 $('auditFiltersForm').addEventListener('submit', event => { event.preventDefault(); safely(loadAudit); }); $('refreshCredentials').addEventListener('click', () => safely(loadCredentials));
 $('exportAuditJSON').addEventListener('click', () => exportAudit('json')); $('exportAuditCSV').addEventListener('click', () => exportAudit('csv'));
 window.addEventListener('hufu:desktop-ready', syncKekRotation);
@@ -1691,8 +1801,7 @@ window.addEventListener('hufu:kek-rotation', event => {
     text('apiStatus', '服务未恢复');
   } else {
     syncKekRotation();
-    state.source?.close();
-    state.source = null;
+    closeEvents();
     hideCredentialPanel();
     startConsole();
   }
@@ -1891,9 +2000,6 @@ function changeTotpForm(enabled) {
 $('manageTotp').addEventListener('click', () => {
   if (typeof state.totpEnabled === 'boolean') changeTotpForm(!state.totpEnabled);
 });
-$('managePasskey').addEventListener('click', () => {
-  toast('该能力尚未启用；请使用已配置的安全认证方式');
-});
 $('modalClose').addEventListener('click', () => closeModal()); document.querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', () => closeModal()));
 $('modalForm').addEventListener('submit', async event => {
   event.preventDefault(); if (modalBusy || !modalSubmit || $('modalSubmit').hidden) return; modalBusy = true; $('modalSubmit').disabled = true; $('modalError').hidden = true;
@@ -1924,7 +2030,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Tab') { const focusable = [...$('modal').querySelectorAll('button:not(:disabled),input,select,textarea,summary,a[href]')].filter(el => !el.disabled && !el.closest('[inert]') && el.getClientRects().length); const first = focusable[0], last = focusable.at(-1); if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } }
 });
 setInterval(updateCountdowns, 1000);
-window.addEventListener('pagehide', () => state.source?.close());
+window.addEventListener('pagehide', closeEvents);
 navigate(location.hash.slice(1));
 async function completeOAuthCallback() {
   const url = new URL(location.href);

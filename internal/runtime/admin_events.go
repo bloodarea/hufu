@@ -35,19 +35,35 @@ func adminAuditProjection(event audit.Event, id string) admin.AuditEvent {
 // expanded (resource, reason, correlation id, traffic counters, latency).
 // Every field is redacted or structural: no header, token or credential value.
 type auditRowView struct {
-	ID            string `json:"id"`
-	Time          string `json:"time"`
-	Kind          string `json:"kind"`
-	Outcome       string `json:"outcome"`
-	CorrelationID string `json:"correlation_id"`
-	Resource      string `json:"resource"`
-	Reason        string `json:"reason"`
-	LatencyMS     int64  `json:"latency_ms"`
-	BytesIn       int64  `json:"bytes_in"`
-	BytesOut      int64  `json:"bytes_out"`
+	ActorType     string  `json:"actor_type"`
+	DeviceID      *string `json:"device_id"`
+	ProviderID    *string `json:"provider_id"`
+	ID            string  `json:"id"`
+	Time          string  `json:"time"`
+	Kind          string  `json:"kind"`
+	Outcome       string  `json:"outcome"`
+	CorrelationID string  `json:"correlation_id"`
+	Resource      string  `json:"resource"`
+	Reason        string  `json:"reason"`
+	LatencyMS     int64   `json:"latency_ms"`
+	BytesIn       int64   `json:"bytes_in"`
+	BytesOut      int64   `json:"bytes_out"`
 }
 
 func (r *Runtime) getEvents(w http.ResponseWriter, req *http.Request) {
+	session, ok := admin.SessionFromContext(req.Context())
+	if !ok || session.Revoked() == nil || !time.Now().Before(session.ExpiresAt) {
+		adminError(w, 401, "session_missing")
+		return
+	}
+	select {
+	case <-session.Revoked():
+		adminError(w, 401, "session_missing")
+		return
+	default:
+	}
+	expiry := time.NewTimer(time.Until(session.ExpiresAt))
+	defer expiry.Stop()
 	sub, err := r.bus.Subscribe(req.Header.Get("Last-Event-ID"))
 	if err != nil {
 		if errors.Is(err, audit.ErrInvalidCursor) {
@@ -64,7 +80,23 @@ func (r *Runtime) getEvents(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	write := func(data string) bool {
-		_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		select {
+		case <-session.Revoked():
+			return false
+		case <-req.Context().Done():
+			return false
+		case <-r.adminShutdown:
+			return false
+		default:
+		}
+		if !time.Now().Before(session.ExpiresAt) {
+			return false
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		if session.ExpiresAt.Before(deadline) {
+			deadline = session.ExpiresAt
+		}
+		_ = controller.SetWriteDeadline(deadline)
 		if _, err := fmt.Fprint(w, data); err != nil {
 			return false
 		}
@@ -78,6 +110,10 @@ func (r *Runtime) getEvents(w http.ResponseWriter, req *http.Request) {
 	for {
 		select {
 		case <-req.Context().Done():
+			return
+		case <-session.Revoked():
+			return
+		case <-expiry.C:
 			return
 		case <-r.adminShutdown:
 			return

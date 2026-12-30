@@ -26,7 +26,15 @@ type adminCredentialView struct {
 }
 
 func (r *Runtime) getCredentials(w http.ResponseWriter, req *http.Request) {
-	rows, err := r.db.QueryContext(req.Context(), `SELECT id,credential_type,device_id,provider_id,resource,revoke_supported,status,issued_at,expires_at,retry_count,next_retry_at FROM active_credentials WHERE status IN ('active','revoke_pending','revoke_unsupported') ORDER BY issued_at DESC,id LIMIT 500`)
+	page, ok := adminListQuery(w, req, 500, "id", "credential_type", "device_id", "provider_id", "resource", "status")
+	if !ok {
+		return
+	}
+	page.where += " AND status IN ('active','revoke_pending','revoke_unsupported')"
+	if !r.countAdminList(w, req, "active_credentials", &page) {
+		return
+	}
+	rows, err := r.db.QueryContext(req.Context(), `SELECT id,credential_type,device_id,provider_id,resource,revoke_supported,status,issued_at,expires_at,retry_count,next_retry_at FROM active_credentials WHERE `+page.where+` ORDER BY issued_at DESC,id LIMIT ? OFFSET ?`, page.bounds()...)
 	if err != nil {
 		adminError(w, 503, "credential_ledger_unavailable")
 		return
@@ -45,7 +53,7 @@ func (r *Runtime) getCredentials(w http.ResponseWriter, req *http.Request) {
 		adminError(w, 503, "credential_ledger_unavailable")
 		return
 	}
-	adminJSON(w, 200, result)
+	adminPagedJSON(w, page, "credentials", result)
 }
 func (r *Runtime) retryCredentialRevoke(w http.ResponseWriter, req *http.Request) {
 	r.adminMutationMu.Lock()

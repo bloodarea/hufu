@@ -3,12 +3,84 @@ package sqlite_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	store "github.com/bloodarea/hufu/internal/store/sqlite"
+	"github.com/bloodarea/hufu/migrations"
 )
+
+func TestRestoreRequiresSupportedHufuSchema(t *testing.T) {
+	dir := t.TempDir()
+	latest, err := store.LatestSchemaVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range []struct {
+		name     string
+		version  int
+		baseline bool
+		valid    bool
+	}{
+		{"foreign", 0, false, false},
+		{"false_version", latest, false, false},
+		{"old_baseline", 1, true, true},
+		{"missing_trigger", 1, true, false},
+		{"future", latest + 1, true, false},
+	} {
+		t.Run(spec.name, func(t *testing.T) {
+			source := filepath.Join(dir, spec.name+"-source.db")
+			if err := os.WriteFile(source, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			db, err := store.OpenExisting(t.Context(), source, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.baseline {
+				schema, err := migrations.Files.ReadFile("001_init.sql")
+				if err != nil {
+					t.Fatal(err)
+				}
+				mustExec(t, db, string(schema))
+				if spec.name == "missing_trigger" {
+					mustExec(t, db, `DROP TRIGGER audit_logs_no_delete`)
+				}
+			} else {
+				mustExec(t, db, `CREATE TABLE innocent (item TEXT)`)
+			}
+			mustExec(t, db, fmt.Sprintf(`PRAGMA user_version=%d`, spec.version))
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(dir, spec.name+"-restored.db")
+			err = store.Restore(t.Context(), source, target)
+			if !spec.valid {
+				if err == nil {
+					t.Fatal("accepted unsupported schema")
+				}
+				if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("failed restore published a file")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored, err := store.Open(t.Context(), target)
+			if err != nil {
+				t.Fatalf("older restored schema cannot migrate: %v", err)
+			}
+			defer restored.Close()
+			current, _, err := store.SchemaVersions(t.Context(), restored)
+			if err != nil || current != latest {
+				t.Fatalf("migration after restore: %d %v", current, err)
+			}
+		})
+	}
+}
 
 // TestBackupRefusesExistingDestination proves an operator cannot silently
 // destroy an earlier snapshot: the destination and every sidecar must be absent.

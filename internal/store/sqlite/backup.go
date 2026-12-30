@@ -20,6 +20,10 @@ import (
 // Backup copies one complete SQLite snapshot, including pages in the WAL, into
 // a validated standalone file. The destination and its sidecars must be absent.
 func Backup(ctx context.Context, db *sql.DB, destination string) error {
+	return backup(ctx, db, destination, false)
+}
+
+func backup(ctx context.Context, db *sql.DB, destination string, restoring bool) error {
 	if strings.TrimSpace(destination) == "" {
 		return errors.New("sqlite: backup destination is required")
 	}
@@ -55,7 +59,7 @@ func Backup(ctx context.Context, db *sql.DB, destination string) error {
 	if err := copySnapshot(ctx, db, file); err != nil {
 		return fmt.Errorf("sqlite: copy online snapshot: %w", err)
 	}
-	if err := finalizeSnapshot(ctx, file); err != nil {
+	if err := finalizeSnapshot(ctx, file, restoring); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -91,7 +95,7 @@ func copySnapshot(ctx context.Context, db *sql.DB, file string) error {
 	})
 }
 
-func finalizeSnapshot(ctx context.Context, path string) error {
+func finalizeSnapshot(ctx context.Context, path string, restoring bool) error {
 	// A backup of a WAL database may inherit its journal mode. Force a standalone
 	// database before publishing only the main file.
 	db, err := openFile(ctx, path, "rw", "journal_mode=DELETE", "synchronous=FULL")
@@ -101,7 +105,11 @@ func finalizeSnapshot(ctx context.Context, path string) error {
 	var mode, integrity string
 	modeErr := db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode)
 	checkErr := db.QueryRowContext(ctx, `PRAGMA integrity_check(1)`).Scan(&integrity)
-	if err := errors.Join(modeErr, checkErr, db.Close()); err != nil {
+	var schemaErr error
+	if restoring && modeErr == nil && checkErr == nil && integrity == "ok" {
+		schemaErr = validateRestoreSchema(ctx, db)
+	}
+	if err := errors.Join(modeErr, checkErr, schemaErr, db.Close()); err != nil {
 		return fmt.Errorf("sqlite: verify backup: %w", err)
 	}
 	if mode != "delete" || integrity != "ok" {
@@ -118,7 +126,7 @@ func Restore(ctx context.Context, snapshot, destination string) error {
 		return err
 	}
 	defer db.Close()
-	return Backup(ctx, db, destination)
+	return backup(ctx, db, destination, true)
 }
 
 // precreatePrivateStage creates the staging file with owner-only permissions

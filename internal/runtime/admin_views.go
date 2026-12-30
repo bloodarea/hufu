@@ -37,7 +37,14 @@ type adminPendingBindView struct {
 }
 
 func (r *Runtime) getDevices(w http.ResponseWriter, req *http.Request) {
-	rows, err := r.db.QueryContext(req.Context(), `SELECT id,name,hostname,os,arch,fingerprint,status,expires_at,last_seen_at,revoked_at,created_at FROM devices ORDER BY created_at DESC,id LIMIT 200`)
+	page, ok := adminListQuery(w, req, 200, "id", "name", "hostname", "fingerprint", "status")
+	if !ok {
+		return
+	}
+	if !r.countAdminList(w, req, "devices", &page) {
+		return
+	}
+	rows, err := r.db.QueryContext(req.Context(), `SELECT id,name,hostname,os,arch,fingerprint,status,expires_at,last_seen_at,revoked_at,created_at FROM devices WHERE `+page.where+` ORDER BY created_at DESC,id LIMIT ? OFFSET ?`, page.bounds()...)
 	if err != nil {
 		http.Error(w, "devices unavailable", http.StatusServiceUnavailable)
 		return
@@ -73,6 +80,10 @@ func (r *Runtime) getDevices(w http.ResponseWriter, req *http.Request) {
 			continue
 		}
 		pending = append(pending, adminPendingBindView{request.ID, request.Fingerprint, request.Hostname, request.OS, request.Arch, request.ClientIP, request.Status, request.CreatedAt.Unix(), request.ExpiresAt.Unix()})
+	}
+	if page.enabled {
+		adminJSON(w, 200, map[string]any{"devices": devices, "pending_bind_requests": pending, "total": page.Total, "limit": page.Limit, "offset": page.Offset, "next_offset": page.NextOffset})
+		return
 	}
 	adminJSON(w, 200, struct {
 		Devices []adminDeviceView      `json:"devices"`
@@ -146,7 +157,7 @@ func (r *Runtime) getAudit(w http.ResponseWriter, req *http.Request) {
 		limit = parsed
 	}
 	args = append(args, limit)
-	rows, err := r.db.QueryContext(req.Context(), `SELECT id,ts,action,decision,correlation_id,resource,reason,latency_ms,bytes_in,bytes_out FROM audit_logs WHERE `+where+` ORDER BY `+normalizedTS+` DESC,id DESC LIMIT ?`, args...)
+	rows, err := r.db.QueryContext(req.Context(), `SELECT id,ts,action,decision,correlation_id,resource,reason,latency_ms,bytes_in,bytes_out,actor_type,device_id,provider_id FROM audit_logs WHERE `+where+` ORDER BY `+normalizedTS+` DESC,id DESC LIMIT ?`, args...)
 	if err != nil {
 		adminError(w, 503, "audit_unavailable")
 		return
@@ -157,13 +168,17 @@ func (r *Runtime) getAudit(w http.ResponseWriter, req *http.Request) {
 		var id, ts int64
 		var action, decision, correlationID, resource, reason string
 		var latency, bytesIn, bytesOut int64
-		if rows.Scan(&id, &ts, &action, &decision, &correlationID, &resource, &reason, &latency, &bytesIn, &bytesOut) != nil {
+		var actor, device, provider sql.NullString
+		if rows.Scan(&id, &ts, &action, &decision, &correlationID, &resource, &reason, &latency, &bytesIn, &bytesOut, &actor, &device, &provider) != nil {
 			adminError(w, 503, "audit_unavailable")
 			return
 		}
 		projected := adminAuditProjection(audit.Event{ID: id, TS: ts, Action: action, Decision: decision}, "")
 		events = append(events, auditRowView{
 			ID:            projected.ID,
+			ActorType:     publicAuditActor(actor.String),
+			DeviceID:      publicAuditRef(device),
+			ProviderID:    publicAuditRef(provider),
 			Time:          projected.Time,
 			Kind:          projected.Kind,
 			Outcome:       projected.Outcome,
@@ -180,4 +195,19 @@ func (r *Runtime) getAudit(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	adminJSON(w, 200, events)
+}
+
+func publicAuditActor(actor string) string {
+	switch actor {
+	case "admin", "device", "system":
+		return actor
+	}
+	return ""
+}
+func publicAuditRef(ref sql.NullString) *string {
+	if !ref.Valid || ref.String == "" {
+		return nil
+	}
+	value := audit.Redact(ref.String)
+	return &value
 }

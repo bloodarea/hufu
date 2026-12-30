@@ -57,6 +57,7 @@ func passwordSecurity(desktopPasswordless bool, store *fakePasswordLogin) (Secur
 		},
 		Sessions: sessions, Clock: clock,
 		DesktopPasswordless: desktopPasswordless,
+		DesktopGrant:        &DesktopGrant{},
 		PasswordLogin:       store,
 		DesktopAdmin:        func() (string, bool) { return "admin", true },
 	}, clock
@@ -64,8 +65,13 @@ func passwordSecurity(desktopPasswordless bool, store *fakePasswordLogin) (Secur
 
 type adminRequest func(method, path, body, csrf string, cookies ...*http.Cookie) *httptest.ResponseRecorder
 
-func requestFunc(h http.Handler) adminRequest {
+func requestFunc(h http.Handler, security ...Security) adminRequest {
 	return func(method, path, body, csrf string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		if path == "/api/v1/auth/desktop-session" && len(security) == 1 {
+			grant := security[0].DesktopGrant.Issue(security[0].nowClock().Now())
+			raw, _ := json.Marshal(map[string]string{"capability": grant})
+			body = string(raw)
+		}
 		r := httptest.NewRequest(method, DefaultOrigin+path, strings.NewReader(body))
 		if body != "" {
 			r.Header.Set("Content-Type", "application/json")
@@ -118,7 +124,7 @@ func TestDesktopSessionOnlyOnDesktopHost(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			request := requestFunc(handler)
+			request := requestFunc(handler, security)
 			bootstrap := request("GET", "/api/v1/auth/csrf", "", "")
 			if bootstrap.Code != 204 {
 				t.Fatal("csrf bootstrap")
@@ -166,7 +172,7 @@ func TestDesktopSessionRefusedWithoutManager(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	request := requestFunc(handler)
+	request := requestFunc(handler, security)
 	bootstrap := request("GET", "/api/v1/auth/csrf", "", "")
 	anonymous := bootstrap.Result().Cookies()[0]
 	if w := request("POST", "/api/v1/auth/desktop-session", "{}", anonymous.Value, anonymous); w.Code != 401 {
@@ -183,7 +189,7 @@ func TestRevealAuthorizationLadder(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	request := requestFunc(handler)
+	request := requestFunc(handler, security)
 	bootstrap := request("GET", "/api/v1/auth/csrf", "", "")
 	anonymous := bootstrap.Result().Cookies()[0]
 
@@ -243,7 +249,7 @@ func TestRevealAuthorizationLadder(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	badRequest := requestFunc(badHandler)
+	badRequest := requestFunc(badHandler, badSecurity)
 	badBootstrap := badRequest("GET", "/api/v1/auth/csrf", "", "")
 	badAnon := badBootstrap.Result().Cookies()[0]
 	badGrant := badRequest("POST", "/api/v1/auth/desktop-session", "{}", badAnon.Value, badAnon)
@@ -262,7 +268,7 @@ func TestRevealAuthorizationLadder(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	closedRequest := requestFunc(closedHandler)
+	closedRequest := requestFunc(closedHandler, closedSecurity)
 	closedBootstrap := closedRequest("GET", "/api/v1/auth/csrf", "", "")
 	closedAnon := closedBootstrap.Result().Cookies()[0]
 	closedGrant := closedRequest("POST", "/api/v1/auth/desktop-session", "{}", closedAnon.Value, closedAnon)

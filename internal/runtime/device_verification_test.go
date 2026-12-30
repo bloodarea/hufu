@@ -223,6 +223,12 @@ func TestRuntimeTunnelEnrollmentStatesAndBind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Approval cannot promote the preapproval TLS session without passing
+	// through handshake admission and the device lifecycle registry.
+	stillUnadmitted, err := tunnelControlCall(t, s, "Ping", map[string]any{})
+	if err != nil || stillUnadmitted.Error != protocol.ErrUnauthenticated {
+		t.Fatal("preapproval tunnel was promoted without a new handshake")
+	}
 	_ = s.Close()
 	active, err := tunnelTestSession(t, r, d)
 	if err != nil {

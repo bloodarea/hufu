@@ -94,7 +94,7 @@
           </div>
           <span class="gw-acts">
             <button type="button" class="button subtle" id="enrollLocal" disabled>本机接入</button>
-            <button type="button" class="button subtle" id="chooseCli" disabled>选择 CLI 路径</button>
+            <button type="button" class="button subtle" id="chooseCli" disabled>选择 CLI 路径</button><span id="cliPathState" class="sub" role="status" aria-live="polite" hidden></span>
           </span>
         </div>
 
@@ -139,7 +139,6 @@
           <div class="enroll-result fade-surface" id="enrollResult" hidden>
             <span id="enrollStatus"></span>
             <span id="enrollApproval" class="approval-hint pairing-sensitive" hidden>8 位设备审批码 <code id="enrollApprovalCode">—</code>（去「设备」确认这次申请）</span>
-            <span id="cliPathState" hidden></span>
           </div>
         </details>
       </section>
@@ -245,7 +244,7 @@
       </div>
       <div class="row-head audit-head"><span class="label">最近的访问</span><span class="live-status" id="sseStatus" role="status">正在连接</span></div>
       <div class="activity list" id="auditList"><p class="empty-state">正在读取访问记录…</p></div>
-      <details class="fade-disclosure call-item"><summary id="auditExportToggle" class="call">下载记录</summary><div class="call-details audit-download-content"><p class="hint">下载当前显示的记录，最多 200 条。不含密码或令牌。</p><div class="export-actions disclosure-actions"><button type="button" class="button subtle" id="exportAuditCSV">下载表格（CSV）</button><button type="button" class="button subtle" id="exportAuditJSON">下载原始记录（JSON）</button></div></div></details>
+      <details class="fade-disclosure call-item"><summary id="auditExportToggle" class="call">下载记录</summary><div class="call-details audit-download-content"><p class="hint">下载当前显示的记录，最多 200 条。不含密码或令牌。</p><div class="export-actions disclosure-actions"><button type="button" class="button subtle" id="exportAuditCSV" disabled>下载表格（CSV）</button><button type="button" class="button subtle" id="exportAuditJSON" disabled>下载原始记录（JSON）</button></div></div></details>
       <details class="fade-disclosure call-item credential-section"><summary id="auditCredentialToggle" class="call">高级：临时访问凭据</summary><div class="row-head"><span class="label">临时凭据状态</span><span class="note" id="credentialCount"></span><button type="button" class="text action row-head-action" id="refreshCredentials">刷新</button></div><div class="list" id="credentialList"><p class="empty-state">正在读取临时凭据状态…</p></div><p class="hint">只显示状态和有效时间，不显示密钥。</p></details>
     </section>
 
@@ -268,7 +267,6 @@
         <div class="row pref"><div class="who"><div class="name">通行密钥（Passkey）</div><div class="sub" id="passkeyReason">检查服务端是否配置 Passkey…</div></div><span class="pill" id="passkeyStatus">—</span></div>
         <div class="row pref"><div class="who"><div class="name">会话凭据</div><div class="sub">登录状态由浏览器保护，不需要手工复制。</div></div></div>
         <div class="row pref"><div class="who"><div class="name">需要密码登录</div><div class="sub" id="passwordLoginReason">该开关只影响桌面版；浏览器管理台始终需要登录密钥</div></div><label class="switch"><input id="passwordLoginToggle" type="checkbox" role="switch" aria-describedby="passwordLoginReason"><span aria-hidden="true"></span><span class="sr-only">需要密码登录</span></label></div>
-        <div class="row pref"><div class="who"><div class="name">通行密钥管理</div><div class="sub">注册与移除需要服务端提供管理能力；登录可使用已配置的 Passkey</div></div><button type="button" class="button subtle" id="managePasskey">查看通行密钥状态</button></div>
       </div><div class="row-head session-head"><h3 class="label">已登录会话</h3><span class="note">让其他会话退出前，需要核对你的登录密钥</span></div><div class="list" id="sessionList" aria-live="polite"><p class="empty-state">读取登录状态…</p></div></details>
       <details class="settings-extra fade-disclosure"><summary><strong>备份与加密</strong><span>仅在备份、恢复或维护数据时使用</span></summary><div class="list prefs">
         <div class="row pref"><div class="who"><div class="name">数据库加密方式</div><div class="sub" id="kekVersion">当前版本 —</div></div><code id="kekSource">—</code></div>
@@ -281,7 +279,7 @@
         <div class="row pref"><div class="who"><div class="name">外观主题</div><div class="sub">跟随系统、浅色或深色</div></div><div class="seg-control" role="group" aria-label="外观主题"><button type="button" data-theme-choice="system">跟随系统</button><button type="button" data-theme-choice="light">浅色</button><button type="button" data-theme-choice="dark">深色</button></div></div>
         <div class="row pref"><div class="who"><div class="name">高对比度</div><div class="sub">提高边界、焦点与状态标签对比</div></div><label class="switch"><input id="highContrast" type="checkbox" role="switch"><span aria-hidden="true"></span><span class="sr-only">高对比度</span></label></div>
         <div class="row pref"><div class="who"><div class="name">减少动效</div><div class="sub">尊重系统偏好并可手动启用</div></div><label class="switch"><input id="reducedMotion" type="checkbox" role="switch"><span aria-hidden="true"></span><span class="sr-only">减少动效</span></label></div>
-        <div class="row pref"><div class="who"><div class="name">语言</div><div class="sub">控制台语言</div></div><div class="seg-control"><button type="button" class="on">简体中文</button><button type="button" disabled title="后续版本提供">English</button></div></div>
+        <div class="row pref"><div class="who"><div class="name">语言</div><div class="sub">控制台语言</div></div><div class="seg-control"><span class="pill">简体中文</span></div></div>
       </div></section>
       <section class="settings-panel fade-surface page-slide" id="settings-about" role="tabpanel" aria-labelledby="settings-tab-about" hidden inert><div class="list prefs"><div class="row pref"><div class="who"><div class="name">虎符管理控制台</div><div class="sub">服务端控制面 · 默认拒绝访问控制</div></div><span class="pill" id="aboutVersion">—</span></div><div class="row pref update-row"><div class="who"><div class="name">软件更新</div><div class="sub" id="updateStatus" role="status" aria-live="polite">点击检查更新时才访问发布渠道。</div><div class="sub update-error" role="alert" id="updateError" hidden></div><div class="update-details" id="updateDetails" hidden><span>最新版本 <code id="updateLatestVersion">—</code></span><span>渠道 <strong id="updateChannel">—</strong></span><span>发布时间 <span id="updatePublishedAt">—</span></span><span id="updateReleaseName" hidden></span><a id="updateReleaseLink" target="_blank" rel="noopener noreferrer" hidden>查看发布说明</a></div><p id="updateManualNote" class="sub" hidden></p></div><div class="update-actions"><button type="button" class="button subtle" id="checkUpdate">检查更新</button><button type="button" class="button primary" id="prepareUpdate" hidden>准备更新</button><button type="button" class="button primary" id="applyUpdate" hidden>重启并更新</button></div></div><div class="row pref"><div class="who"><div class="name">开源许可</div><div class="sub" id="aboutLicense">读取许可信息…</div></div></div><div class="row pref"><div class="who"><div class="name">服务端公钥指纹</div><div class="sub">用于设备信任登记；不是上游凭据</div></div><code class="copyable" id="aboutFingerprint">未配置</code></div><div class="row pref"><div class="who"><div class="name">运行模式</div><div class="sub">Web 管理入口</div></div><code id="aboutMode">—</code></div></div></section>
       </div>
@@ -315,7 +313,7 @@
     <div class="login-card">
       <img class="login-mark" src="/assets/hufu-mark.svg" alt=""><p class="eyebrow">虎符 · 安全工作台</p><h1 id="loginTitle">登录虎符</h1><p class="view-subtitle">用管理员登录密钥进入管理台。</p>
       <form id="loginForm" autocomplete="on"><label>用户名<input id="loginUsername" name="username" autocomplete="username" required></label><label>管理员登录密钥<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label><label id="loginTotpRow" hidden>验证器的 6 位动态码<input id="loginTotp" name="totp" type="password" inputmode="numeric" autocomplete="one-time-code" aria-describedby="loginTotpHint" maxlength="6" pattern="[0-9]{6}" disabled><small class="login-field-hint" id="loginTotpHint">输入身份验证器此刻显示的 6 位数字。</small></label><button type="submit" class="button primary full-width">登录</button></form>
-      <p class="login-message" id="loginMessage" role="status" aria-live="polite"></p><button type="button" class="text passkey-button" id="passkeyLogin">改用通行密钥</button>
+      <p class="login-message" id="loginMessage" role="status" aria-live="polite"></p><button type="button" class="text passkey-button" id="passkeyLogin" hidden>改用通行密钥</button>
       <p class="login-security">设备接入码和设备审批码只用于绑定设备。</p>
     </div>
   </section>

@@ -75,6 +75,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -122,6 +123,10 @@ jobs:
         run: |
           set -eu
           python3 scripts/release.py "$TARGET" --no-build --output artifacts
+
+      - name: Check desktop ZIP with released v0.1.0 updater
+        if: steps.selected.outputs.run == 'true' && matrix.target == 'windows-amd64'
+        run: python3 scripts/check_update_compat.py artifacts/*-windows-desktop-amd64.zip
 
       - name: Upload the archive
         if: steps.selected.outputs.run == 'true'

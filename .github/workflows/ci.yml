@@ -1,0 +1,115 @@
+# Read-only regression gate. Candidate artefacts are temporary, never releases.
+name: regression
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: regression-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Gateway, CLI and core regression
+        env:
+          CGO_ENABLED: '0'
+        run: go test -tags nogui,purego ./...
+      - name: Web console regression
+        run: node --test web/tests/*.test.mjs
+      - name: Engineering boundaries
+        run: |
+          sh scripts/check.sh all
+          sh scripts/selftest.sh
+      - name: Release and Skill contracts
+        env:
+          CGO_ENABLED: '0'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 scripts/test_release_version.py
+          python3 scripts/check_update_compat.py
+          bin="$(mktemp -d)/hufu"
+          go build -tags purego -o "$bin" ./cmd/hufu
+          HUFU_BIN="$bin" sh scripts/verify-agent-skill.sh
+          sh agent-skill/tests/verify.sh "$bin" "$PWD/scripts/verify-agent-skill.sh"
+          sh scripts/package-agent-skill.sh "$(mktemp -d)"
+  windows-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Windows compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+      - name: Build real release ZIPs without publishing
+        run: |
+          python3 scripts/release.py windows-amd64 --output candidate
+          python3 scripts/check_update_compat.py candidate/*-windows-desktop-amd64.zip
+          ( cd candidate && sha256sum -c ./*.sha256 )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-regression-candidate
+          path: candidate/*.zip
+          retention-days: 2
+          if-no-files-found: error
+  windows-native-smoke:
+    needs: windows-package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-regression-candidate
+          path: candidate
+      - name: Verify native CLI/server entry points and real desktop startup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $desktop = Get-ChildItem candidate -Filter '*-windows-desktop-amd64.zip'
+          $web = Get-ChildItem candidate -Filter '*-windows-web-amd64.zip'
+          if (@($desktop).Count -ne 1 -or @($web).Count -ne 1) { throw 'Expected one ZIP per Windows edition' }
+          Expand-Archive -LiteralPath $desktop.FullName -DestinationPath candidate/extracted-desktop
+          Expand-Archive -LiteralPath $web.FullName -DestinationPath candidate/extracted-web
+          $desktopDir = Join-Path $PWD "candidate/extracted-desktop/$($desktop.BaseName)"
+          $webDir = Join-Path $PWD "candidate/extracted-web/$($web.BaseName)"
+          & (Join-Path $desktopDir 'hufu.exe') --version
+          & (Join-Path $webDir 'hufu.exe') --version
+          & (Join-Path $webDir 'hufud.exe') --version
+          # The helper copies the package to disposable storage, uses a private
+          # desktop and ephemeral loopback ports, and waits for Go/WebView readiness.
+          python scripts/e2e/windows-native-instance.py $desktopDir

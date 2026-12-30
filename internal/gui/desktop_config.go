@@ -39,8 +39,10 @@ type DesktopConfig struct {
 	OnQuit             func() error
 	UpdateQuit         <-chan struct{}
 	OnReady            func()
-	OnKillSwitch       func(enable bool) error
-	SPKIFingerprint    string
+	// DesktopCapability mints an opaque, single-use native session grant.
+	DesktopCapability func() string
+	OnKillSwitch      func(enable bool) error
+	SPKIFingerprint   string
 	// Enroll, when set, runs a local CLI enrollment for an access code the page
 	// supplies. It is injected by the desktop executable so this package never
 	// decides which program to run; nil disables the feature entirely.

@@ -60,6 +60,10 @@ export function createAPI(fetcher = (...args) => fetch(...args), cookies = () =>
           const detail = await response.json().catch(() => null);
           if (detail?.code === 'totp_required') error.totpRequired = true;
         }
+        if (method === 'POST' && /^\/(devices\/[a-z0-9_-]+\/(pause|resume|revoke)|credentials\/[a-z0-9_-]+\/retry-revoke)$/i.test(path) && response.status === 503 && response.headers.get('content-type')?.includes('application/json')) {
+          const detail = await response.json().catch(() => null);
+          if (detail?.code === 'state_committed_effect_pending') error.stateCommittedEffectPending = true;
+        }
         if (path === '/settings/totp' && [400, 422].includes(response.status)) error.message = '动态码不正确或已过期，请输入验证器当前显示的 6 位数字。';
         if (path === '/settings/totp' && response.status === 429) error.message = '尝试次数过多，请稍后再试。';
         throw error;

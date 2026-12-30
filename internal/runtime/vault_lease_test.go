@@ -6,6 +6,7 @@
 package runtime
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bloodarea/hufu/internal/protocol"
 	"github.com/bloodarea/hufu/internal/provider/vaultdyn"
@@ -20,14 +22,15 @@ import (
 )
 
 type vaultLeaseFixture struct {
-	r            *Runtime
-	token        string
-	hits         atomic.Int64
-	revokes      atomic.Int64
-	revokeStatus int
-	revokeBody   string
-	leaseID      string
-	ttl          int64
+	r                   *Runtime
+	token               string
+	hits                atomic.Int64
+	revokes             atomic.Int64
+	revokeStatus        int
+	revokeBody          string
+	leaseID             string
+	ttl                 int64
+	beforeIssueResponse func()
 }
 
 func newVaultLeaseFixture(t *testing.T) *vaultLeaseFixture {
@@ -51,6 +54,9 @@ func newVaultLeaseFixture(t *testing.T) *vaultLeaseFixture {
 			if req.Header.Get("X-Vault-Token") == "" {
 				http.Error(w, "missing token", http.StatusForbidden)
 				return
+			}
+			if f.beforeIssueResponse != nil {
+				f.beforeIssueResponse()
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -310,5 +316,56 @@ func TestExpiredVaultLeaseQueuedWithoutClientRevoke(t *testing.T) {
 	var status string
 	if err := f.r.db.QueryRow(`SELECT status FROM active_credentials WHERE provider_id='vault'`).Scan(&status); err != nil || status != "revoked" || f.revokes.Load() != 1 {
 		t.Fatalf("expired lease cleanup: %s %v", status, err)
+	}
+}
+
+func TestVaultLeaseRechecksFinalAuthorityBeforeRelease(t *testing.T) {
+	for _, tc := range []struct{ name, change string }{
+		{"device revoked", "UPDATE devices SET status='revoked' WHERE id='credential-device'"},
+		{"policy disabled", "UPDATE policies SET enabled=0 WHERE provider_id='vault'"},
+		{"ttl shortened", "UPDATE policies SET max_ttl_sec=60 WHERE provider_id='vault'"},
+		{"kill switch", "INSERT INTO meta_config(key,value,updated_at) VALUES('global_kill_switch','1',0) ON CONFLICT(key) DO UPDATE SET value=excluded.value"},
+		{"invalid kill switch", "INSERT INTO meta_config(key,value,updated_at) VALUES('global_kill_switch','invalid',0) ON CONFLICT(key) DO UPDATE SET value=excluded.value"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVaultLeaseFixture(t)
+			f.revokeStatus = http.StatusServiceUnavailable
+			f.beforeIssueResponse = func() {
+				if _, err := f.r.db.Exec(tc.change); err != nil {
+					t.Error(err)
+				}
+			}
+			frame := f.call(t, "IssueLease", leaseRequest{ProviderID: "vault"})
+			if frame.Error != protocol.ErrPermissionDenied || len(frame.Payload) != 0 || f.revokes.Load() != 1 {
+				t.Fatalf("stale lease returned or cleanup missing: %s", frame.Error)
+			}
+			var status string
+			if err := f.r.db.QueryRow("SELECT status FROM active_credentials WHERE credential_type='vault_lease'").Scan(&status); err != nil || status != "revoke_pending" {
+				t.Fatalf("cleanup handle missing: %s %v", status, err)
+			}
+		})
+	}
+}
+
+func TestRejectedLeaseCleanupSurvivesCallerCancellation(t *testing.T) {
+	f := newVaultLeaseFixture(t)
+	f.revokeStatus = http.StatusServiceUnavailable
+	row, err := f.r.providerCredentialRow(t.Context(), "vault")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := f.r.vaultClient(vaultdynConfig(row.config, row.base), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller, cancel := context.WithCancel(t.Context())
+	cancel()
+	f.r.cleanupRejectedLease(caller, "credential-device", "vault", resource.Resource("app"), vaultdyn.Credential{
+		Engine: "database", LeaseID: f.leaseID, Revocable: true, ExpiresAt: time.Now().Add(time.Minute),
+	}, client, f.token)
+	var status string
+	var encrypted []byte
+	if err := f.r.db.QueryRow("SELECT status,handle_ciphertext FROM active_credentials WHERE credential_type='vault_lease'").Scan(&status, &encrypted); err != nil || status != "revoke_pending" || len(encrypted) == 0 || f.revokes.Load() != 1 {
+		t.Fatalf("cleanup not durable or revoke not attempted: %s, %v", status, err)
 	}
 }

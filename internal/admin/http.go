@@ -29,7 +29,6 @@ var routes = []Route{
 	{"GET", "/api/v1/auth/csrf", Public},
 	{"POST", "/api/v1/auth/login", Public},
 	{"GET", "/api/v1/auth/bootstrap", Public},
-	{"POST", "/api/v1/auth/bootstrap", Public},
 	// Local first-run creation. The handler requires a genuine loopback caller
 	// with a loopback Host and no forwarding headers, and refuses once an account
 	// exists, so it cannot be used to claim a deployment remotely.

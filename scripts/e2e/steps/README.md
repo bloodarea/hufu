@@ -8,7 +8,7 @@ node scripts/dev/drive-console.mjs --spawn \
   --out .tmp/sweep
 ```
 
-175 步，约 26 秒。产物在 `--out`：`drive.json`（每步耗时/观测值）与 17 张 JPEG（推帧截图）。
+当前 186 步（包含孤儿控件反例）。产物在 `--out`：`drive.json`（每步耗时/观测值）与 17 张 JPEG（推帧截图）。
 
 ## 覆盖范围
 

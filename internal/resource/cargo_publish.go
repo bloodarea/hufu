@@ -3,12 +3,15 @@ package resource
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/bloodarea/hufu/internal/privatefile"
 	"io"
+	"os"
 	"path"
 	"strings"
 
@@ -20,26 +23,52 @@ const MaxCargoPublishBytes = 16 << 20
 
 // ParseCargoPublish validates the Cargo Web API framing. The registry's target
 // crate comes from the unique top-level name and every archive entry must
-// belong to its named version root. Return the original, bounded wire bytes.
-func ParseCargoPublish(r io.Reader, length int64) (string, []byte, error) {
-	fail := func() (string, []byte, error) { return "", nil, fmt.Errorf("invalid Cargo publish payload") }
+// belong to its named version root. Return the original, bounded wire stream in a private temporary file. The caller owns closing/removing it.
+func ParseCargoPublish(r io.Reader, length int64) (string, *os.File, error) {
+	fail := func() (string, *os.File, error) { return "", nil, fmt.Errorf("invalid Cargo publish payload") }
 	if r == nil || length < 9 || length > MaxCargoPublishBytes {
 		return fail()
 	}
-	data, err := io.ReadAll(io.LimitReader(r, length+1))
-	if err != nil || int64(len(data)) != length {
+	f, err := os.CreateTemp("", "hufu-cargo-*")
+	if err != nil {
 		return fail()
 	}
-	m := int(binary.LittleEndian.Uint32(data[:4]))
-	if m == 0 || m > 1<<20 || m > len(data)-8 {
+	valid := false
+	defer func() {
+		if !valid {
+			f.Close()
+			os.Remove(f.Name())
+		}
+	}()
+	if err := privatefile.Harden(f); err != nil {
 		return fail()
 	}
-	cut := 4 + m
-	n := int(binary.LittleEndian.Uint32(data[cut : cut+4]))
-	if n == 0 || n != len(data)-cut-4 {
+	if n, err := io.Copy(f, io.LimitReader(r, length+1)); err != nil || n != length {
 		return fail()
 	}
-	d := json.NewDecoder(bytes.NewReader(data[4:cut]))
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		return fail()
+	}
+	var word [4]byte
+	if _, err = io.ReadFull(f, word[:]); err != nil {
+		return fail()
+	}
+	m := int64(binary.LittleEndian.Uint32(word[:]))
+	if m == 0 || m > 1<<20 || m > length-8 {
+		return fail()
+	}
+	meta := make([]byte, m)
+	if _, err = io.ReadFull(f, meta); err != nil {
+		return fail()
+	}
+	if _, err = io.ReadFull(f, word[:]); err != nil {
+		return fail()
+	}
+	n := int64(binary.LittleEndian.Uint32(word[:]))
+	if n == 0 || n != length-m-8 {
+		return fail()
+	}
+	d := json.NewDecoder(bytes.NewReader(meta))
 	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
 		return fail()
 	}
@@ -78,7 +107,7 @@ func ParseCargoPublish(r io.Reader, length int64) (string, []byte, error) {
 	if _, err := d.Token(); err != io.EOF || !validCrateName(name) || !cargoArchiveVersion.MatchString(version) {
 		return fail()
 	}
-	raw := bytes.NewReader(data[cut+4:])
+	raw := bufio.NewReader(f)
 	gz, err := gzip.NewReader(raw)
 	if err != nil {
 		return fail()
@@ -130,8 +159,15 @@ func ParseCargoPublish(r io.Reader, length int64) (string, []byte, error) {
 		}
 	}
 	// Verify the compressor checksum and reject a concatenated gzip member.
-	if trailing, err := io.ReadAll(io.LimitReader(inflated, 1)); err != nil || len(trailing) != 0 || inflated.N == 0 || raw.Len() != 0 || !hasManifest {
+	if trailing, err := io.ReadAll(io.LimitReader(inflated, 1)); err != nil || len(trailing) != 0 || inflated.N == 0 || !hasManifest {
 		return fail()
 	}
-	return name, data, nil
+	if _, err := raw.Peek(1); err != io.EOF {
+		return fail()
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return fail()
+	}
+	valid = true
+	return name, f, nil
 }

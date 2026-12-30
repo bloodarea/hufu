@@ -32,7 +32,14 @@ type adminProviderView struct {
 }
 
 func (r *Runtime) getProviders(w http.ResponseWriter, req *http.Request) {
-	rows, err := r.db.QueryContext(req.Context(), `SELECT id,name,kind,base_url,status,(secrets_ciphertext IS NOT NULL OR secret_backend='vault_kv'),token_expires_at,created_at,updated_at,config_json FROM providers ORDER BY created_at,id LIMIT 200`)
+	page, ok := adminListQuery(w, req, 200, "id", "name", "kind", "base_url")
+	if !ok {
+		return
+	}
+	if !r.countAdminList(w, req, "providers", &page) {
+		return
+	}
+	rows, err := r.db.QueryContext(req.Context(), `SELECT id,name,kind,base_url,status,(secrets_ciphertext IS NOT NULL OR secret_backend='vault_kv'),token_expires_at,created_at,updated_at,config_json FROM providers WHERE `+page.where+` ORDER BY created_at,id LIMIT ? OFFSET ?`, page.bounds()...)
 	if err != nil {
 		adminError(w, 503, "providers_unavailable")
 		return
@@ -61,7 +68,7 @@ func (r *Runtime) getProviders(w http.ResponseWriter, req *http.Request) {
 		adminError(w, 503, "providers_unavailable")
 		return
 	}
-	adminJSON(w, 200, result)
+	adminPagedJSON(w, page, "providers", result)
 }
 func safeProviderURL(raw string) bool {
 	u, err := url.Parse(raw)

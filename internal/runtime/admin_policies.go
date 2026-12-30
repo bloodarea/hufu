@@ -27,7 +27,14 @@ type adminPolicyView struct {
 }
 
 func (r *Runtime) getPolicies(w http.ResponseWriter, req *http.Request) {
-	rows, err := r.db.QueryContext(req.Context(), `SELECT id,device_id,provider_id,resource_pattern,actions_json,route_mode,max_ttl_sec,enabled FROM policies ORDER BY created_at,id LIMIT 500`)
+	page, ok := adminListQuery(w, req, 500, "id", "device_id", "provider_id", "resource_pattern")
+	if !ok {
+		return
+	}
+	if !r.countAdminList(w, req, "policies", &page) {
+		return
+	}
+	rows, err := r.db.QueryContext(req.Context(), `SELECT id,device_id,provider_id,resource_pattern,actions_json,route_mode,max_ttl_sec,enabled FROM policies WHERE `+page.where+` ORDER BY created_at,id LIMIT ? OFFSET ?`, page.bounds()...)
 	if err != nil {
 		adminError(w, 503, "policies_unavailable")
 		return
@@ -47,7 +54,7 @@ func (r *Runtime) getPolicies(w http.ResponseWriter, req *http.Request) {
 		adminError(w, 503, "policies_unavailable")
 		return
 	}
-	adminJSON(w, 200, result)
+	adminPagedJSON(w, page, "policies", result)
 }
 func (r *Runtime) createPolicy(w http.ResponseWriter, req *http.Request) { r.savePolicy(w, req, false) }
 func (r *Runtime) updatePolicy(w http.ResponseWriter, req *http.Request) { r.savePolicy(w, req, true) }

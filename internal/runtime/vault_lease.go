@@ -121,19 +121,7 @@ func (r *Runtime) issueLease(ctx context.Context, peer controlPeer, raw json.Raw
 	credential, err := client.Issue(ctx, string(vaultToken))
 	if err != nil {
 		if credential.LeaseID != "" {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			// Only the sealed handle is saved. The rejected credential is
-			// never returned, even if this first revoke attempt fails.
-			id, persistErr := r.persistLeaseState(cleanup, peer.deviceID, q.ProviderID, decision.Resource, credential, true)
-			revokeErr := client.Revoke(cleanup, string(vaultToken), credential.LeaseID)
-			if persistErr != nil {
-				r.logLeasePersistFailure(persistErr)
-			} else if revokeErr == nil {
-				_ = r.markLeaseRevoked(cleanup, id)
-			} else {
-				_ = r.markLeasePending(cleanup, id, "rejected_lease_cleanup_pending")
-			}
+			r.cleanupRejectedLease(ctx, peer.deviceID, q.ProviderID, decision.Resource, credential, client, string(vaultToken))
 		}
 		if errors.Is(err, vaultdyn.ErrLeaseDenied) {
 			return nil, protocol.ErrPermissionDenied
@@ -141,11 +129,36 @@ func (r *Runtime) issueLease(ctx context.Context, peer controlPeer, raw json.Raw
 		return nil, protocol.ErrSourceError
 	}
 
-	credentialID, persistErr := r.persistLease(ctx, peer.deviceID, q.ProviderID, decision.Resource, credential)
+	// Re-evaluate the mutable authority inside the same transaction as the
+	// active row. A revoke can either win before this write or find the row
+	// afterwards; a stale pre-upstream allow must never become an active lease.
+	credentialID, persistErr := r.persistLeaseState(ctx, peer.deviceID, q.ProviderID, decision.Resource, credential, false, func(tx *sql.Tx) bool {
+		source := tokenTxSource{tx}
+		var base, cfg string
+		if err := tx.QueryRowContext(ctx, "SELECT base_url,config_json FROM providers WHERE id=?", q.ProviderID).Scan(&base, &cfg); err != nil || base != row.base || cfg != row.rawConfig {
+			return false
+		}
+		engine := authz.NewEngine(source, source, source, source)
+		d := engine.Evaluate(ctx, authz.Request{DeviceID: peer.deviceID, ProviderID: q.ProviderID, LeaseRole: config.Role, LeaseAction: string(resource.VaultLeaseIssue)})
+		if !d.Allowed || d.RouteMode != "vault_lease" || d.Resource != decision.Resource || !credential.ExpiresAt.After(time.Now()) {
+			return false
+		}
+		if d.MaxTTLSec > 0 && credential.ExpiresAt.Sub(time.Now()) > time.Duration(d.MaxTTLSec)*time.Second {
+			return false
+		}
+		if q.TaskBound {
+			revocation := engine.Evaluate(ctx, authz.Request{DeviceID: peer.deviceID, ProviderID: q.ProviderID, LeaseRole: config.Role, LeaseAction: string(resource.VaultLeaseRevoke)})
+			if !revocation.Allowed || revocation.RouteMode != "vault_lease" {
+				return false
+			}
+		}
+		return true
+	})
 	if persistErr != nil {
-		// Without a stored handle the lease could never be reclaimed, so revoke it
-		// now rather than leaving an untracked credential alive.
-		_ = client.Revoke(ctx, string(vaultToken), credential.LeaseID)
+		r.cleanupRejectedLease(ctx, peer.deviceID, q.ProviderID, decision.Resource, credential, client, string(vaultToken))
+		if errors.Is(persistErr, errLeaseAuthorizationChanged) {
+			return nil, protocol.ErrPermissionDenied
+		}
 		r.logLeasePersistFailure(persistErr)
 		return nil, protocol.ErrSourceError
 	}
@@ -277,13 +290,46 @@ func (r *Runtime) logLeasePersistFailure(err error) {
 	println("hufu: lease persist failed:", err.Error())
 }
 
-// persistLease seals the revocation handle and records the lease. It must succeed
-// before the credential is returned to the device.
-func (r *Runtime) persistLease(ctx context.Context, deviceID, providerID string, role resource.Resource, credential vaultdyn.Credential) (string, error) {
-	return r.persistLeaseState(ctx, deviceID, providerID, role, credential, false)
+// cleanupRejectedLease persists the handle first, independently of the caller,
+// and then attempts upstream cleanup even when storage/audit is unavailable.
+// Each phase gets its own bounded time budget. Failure leaves a recoverable
+// pending row whenever the store is writable.
+func (r *Runtime) cleanupRejectedLease(ctx context.Context, deviceID, providerID string, role resource.Resource, credential vaultdyn.Credential, client *vaultdyn.Client, token string) {
+	if credential.LeaseID == "" {
+		return
+	}
+	detached := context.WithoutCancel(ctx)
+	persistCtx, cancelPersist := context.WithTimeout(detached, 10*time.Second)
+	id, persistErr := r.persistLeaseState(persistCtx, deviceID, providerID, role, credential, true)
+	cancelPersist()
+	revokeCtx, cancelRevoke := context.WithTimeout(detached, 10*time.Second)
+	revokeErr := client.Revoke(revokeCtx, token, credential.LeaseID)
+	cancelRevoke()
+	if persistErr != nil {
+		r.logLeasePersistFailure(persistErr)
+		if revokeErr != nil {
+			r.cfg.Logger.Printf("Vault rejected lease: cleanup unconfirmed and durable recovery unavailable")
+		}
+		return
+	}
+	finishCtx, cancelFinish := context.WithTimeout(detached, 5*time.Second)
+	defer cancelFinish()
+	if revokeErr == nil {
+		if err := r.markLeaseRevoked(finishCtx, id); err != nil {
+			r.logLeasePersistFailure(err)
+		}
+	} else {
+		if err := r.markLeasePending(finishCtx, id, "rejected_lease_cleanup_pending"); err != nil {
+			r.logLeasePersistFailure(err)
+		}
+	}
 }
 
-func (r *Runtime) persistLeaseState(ctx context.Context, deviceID, providerID string, role resource.Resource, credential vaultdyn.Credential, pending bool) (string, error) {
+var errLeaseAuthorizationChanged = errors.New("runtime: lease authorization changed")
+
+// persistLeaseState seals the handle and records the lease; active writes
+// require a transaction-local authorization predicate.
+func (r *Runtime) persistLeaseState(ctx context.Context, deviceID, providerID string, role resource.Resource, credential vaultdyn.Credential, pending bool, validate ...func(*sql.Tx) bool) (string, error) {
 	id := newCorrelationID()
 	if credential.LeaseID == "" {
 		// The schema requires a vault_lease row to be revocable (CHECK
@@ -306,13 +352,21 @@ func (r *Runtime) persistLeaseState(ctx context.Context, deviceID, providerID st
 	if pending {
 		status, action, retry = "revoke_pending", "vault.lease_rejected", now.Add(15*time.Second).Unix()
 	}
+	denied := false
 	err = r.auditTransact(ctx, audit.Event{Action: action}, func(tx *sql.Tx) error {
+		if !pending && (len(validate) != 1 || !validate[0](tx)) {
+			denied = true
+			return errLeaseAuthorizationChanged
+		}
 		_, execErr := tx.ExecContext(ctx, `INSERT INTO active_credentials(id,credential_type,device_id,provider_id,resource,revoke_supported,dek_wrapped,dek_wrapped_nonce,handle_ciphertext,handle_nonce,crypto_version,kek_version,status,issued_at,expires_at,next_retry_at) VALUES(?,'vault_lease',?,?,?,1,?,?,?,?,?,?,?,?,?,?)`,
 			id, deviceID, providerID, string(role),
 			envelope.WrappedDEK, envelope.WrappedDEKNonce, envelope.Ciphertext, envelope.Nonce,
 			envelope.CryptoVersion, envelope.KEKVersion, status, now.Unix(), expires, retry)
 		return execErr
 	})
+	if denied {
+		return "", errLeaseAuthorizationChanged
+	}
 	if err != nil {
 		return "", err
 	}

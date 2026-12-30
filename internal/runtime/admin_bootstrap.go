@@ -1,31 +1,12 @@
-// admin_bootstrap.go owns the one-time, local-only first-run setup gate for the
-// browser console.
-//
-// Threat model: a fresh --web deployment has no administrator, and the console
-// must not let a remote visitor claim that account. Two independent locks apply:
-//
-//  1. Both handlers refuse any request that is not a genuine loopback client.
-//     RemoteAddr and Host must both be loopback and no forwarding header may be
-//     present, so a reverse proxy cannot make a remote request look local.
-//  2. Creating the account additionally requires a one-time capability that only
-//     a local operator can obtain: `hufud bootstrap` writes it into an owner-only
-//     file inside the data directory before the service first starts.
-//
-// The capability is short-lived, single-use, and destroyed the moment an account
-// exists. Its bytes never enter a log, an audit row or an HTTP response. The CLI
-// prints it once to the operator's own terminal, exactly like `admin init` prints
-// a TOTP seed once; the service itself never generates or prints one.
-//
-// The TOTP seed travels in the opposite direction: the browser generates it and
-// the server only validates and seals it, so a fresh secret is never transmitted
-// over the channel it protects.
+// Admin first-run discovery exposes only whether a direct loopback visitor
+// can use POST /auth/first-run. The former token-based POST /auth/bootstrap
+// route has been retired; token helper APIs remain for compatibility only.
 package runtime
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/base32"
 	"encoding/json"
 	"errors"
@@ -76,6 +57,7 @@ func BootstrapTokenPath(dataDir string) string {
 // IssueBootstrapToken returns the capability the operator should use, creating it
 // only when no usable one already exists. Re-running the command therefore never
 // silently invalidates a code the operator already copied.
+// Deprecated: first-run uses the authenticated local UI; no HTTP POST accepts this artifact.
 func IssueBootstrapToken(dataDir string, now time.Time) (BootstrapToken, error) {
 	if strings.TrimSpace(dataDir) == "" {
 		return BootstrapToken{}, errors.New("runtime: a data directory is required")
@@ -229,8 +211,9 @@ func loopbackHostName(host string) bool {
 // bootstrapView is the complete GET projection. It carries no capability and no
 // account material, only whether a first-run setup is currently possible here.
 type bootstrapView struct {
-	Required bool   `json:"required"`
-	Username string `json:"username,omitempty"`
+	Required       bool   `json:"required"`
+	Username       string `json:"username,omitempty"`
+	PasskeyEnabled bool   `json:"passkey_enabled"`
 }
 
 // getBootstrap tells a local client whether the first-run page applies. Any
@@ -250,99 +233,6 @@ func (r *Runtime) getBootstrap(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	adminJSON(w, http.StatusOK, view)
-}
-
-// postBootstrap creates the first administrator exactly once.
-//
-// Ordering is part of the contract: locality is decided before anything is read,
-// an existing account is reported before the capability is examined, the
-// capability is checked before any caller-supplied secret is validated, and the
-// password and seed are validated before the provisioning transaction starts. A
-// rejected attempt never consumes the capability, so an operator who mistypes a
-// password can retry within the same window; a successful attempt destroys it.
-//
-// A headless --web deployment reaches the same one-shot creation through
-// postAutoProvision instead, which needs no terminal step but is still confined
-// to a genuine loopback caller.
-func (r *Runtime) postBootstrap(w http.ResponseWriter, req *http.Request) {
-	if r == nil || r.db == nil || r.keys == nil || r.writer == nil {
-		adminError(w, http.StatusServiceUnavailable, "provisioning_unavailable")
-		return
-	}
-	if !loopbackBootstrapRequest(req) {
-		adminError(w, http.StatusForbidden, "bootstrap_denied")
-		return
-	}
-	var input struct {
-		Token    string `json:"token"`
-		Password string `json:"password"`
-		Seed     string `json:"seed"`
-	}
-	if !adminDecode(w, req, &input) {
-		return
-	}
-	defer func() { input.Token, input.Password, input.Seed = "", "", "" }()
-
-	exists, err := r.adminExists(req.Context())
-	if err != nil {
-		adminError(w, http.StatusServiceUnavailable, "admin_state_unavailable")
-		return
-	}
-	if exists {
-		adminError(w, http.StatusConflict, "admin_exists")
-		return
-	}
-
-	record, err := ReadBootstrapToken(r.cfg.DataDir, time.Now())
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		adminError(w, http.StatusForbidden, "bootstrap_token_required")
-		return
-	case err != nil:
-		// Expired, malformed, or not owner-only: all fail the same way so the
-		// answer never describes the artifact's content or its permissions.
-		adminError(w, http.StatusForbidden, "bootstrap_denied")
-		return
-	}
-	if subtle.ConstantTimeCompare([]byte(record.Code), []byte(strings.TrimSpace(input.Token))) != 1 {
-		adminError(w, http.StatusForbidden, "bootstrap_denied")
-		return
-	}
-
-	password := []byte(input.Password)
-	defer clear(password)
-	if !validBootstrapPassword(password) {
-		adminError(w, http.StatusBadRequest, "invalid_password")
-		return
-	}
-	canonical, ok := canonicalTOTPSeed(input.Seed)
-	if !ok {
-		adminError(w, http.StatusBadRequest, "invalid_totp_seed")
-		return
-	}
-
-	r.adminMutationMu.Lock()
-	defer r.adminMutationMu.Unlock()
-	// The audit row (admin.provisioned) and the account commit in one transaction
-	// inside provisionAdmin; no second write path is introduced here.
-	if err := r.provisionAdmin(req.Context(), desktopAdminUsername, password, canonical, true, true, time.Now()); err != nil {
-		switch {
-		case errors.Is(err, ErrAdminExists):
-			adminError(w, http.StatusConflict, "admin_exists")
-		case errors.Is(err, ErrBootstrapInvalidPassword):
-			adminError(w, http.StatusBadRequest, "invalid_password")
-		default:
-			adminError(w, http.StatusServiceUnavailable, "provisioning_failed")
-		}
-		return
-	}
-	// Destroy the capability before answering. Even if removal fails, a replay
-	// is stopped by the account check above; the removal is what makes "once"
-	// true on disk as well.
-	_ = os.Remove(BootstrapTokenPath(r.cfg.DataDir))
-	adminJSON(w, http.StatusCreated, struct {
-		Username string `json:"username"`
-	}{desktopAdminUsername})
 }
 
 // BootstrapAdminExists reports whether the database at path already holds an

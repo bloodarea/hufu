@@ -218,7 +218,11 @@ func runDesktop(cfg DesktopConfig, profile string) error {
 		// External HTTPS pages do not load Wails' asset-server runtime.js. The native navigation
 		// event can release ExecJS safely; the script independently checks the exact Admin origin.
 		shell.window.HandleMessage("wails:runtime:ready")
-		shell.window.ExecJS(desktopBootstrap(cfg.origin()))
+		capability := ""
+		if cfg.DesktopCapability != nil {
+			capability = cfg.DesktopCapability()
+		}
+		shell.window.ExecJS(desktopBootstrap(cfg.origin(), capability))
 		if cfg.OnReady != nil {
 			cfg.OnReady()
 		}

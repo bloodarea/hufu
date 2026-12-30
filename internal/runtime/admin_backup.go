@@ -14,6 +14,7 @@
 package runtime
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bloodarea/hufu/internal/identity"
 	"github.com/bloodarea/hufu/internal/store/sqlite"
 )
 
@@ -92,14 +94,7 @@ func (r *Runtime) postDatabaseRestore(w http.ResponseWriter, req *http.Request) 
 		adminError(w, http.StatusServiceUnavailable, "restore_unavailable")
 		return
 	}
-	uploaded, err := io.ReadAll(io.LimitReader(req.Body, maxRestoreUpload+1))
-	if err != nil || len(uploaded) == 0 || int64(len(uploaded)) > maxRestoreUpload {
-		adminError(w, http.StatusBadRequest, "invalid_snapshot")
-		return
-	}
-	// The snapshot must be a real SQLite file; restoring arbitrary bytes would
-	// produce a database that fails every later read.
-	if !looksLikeSQLite(uploaded) {
+	if req.ContentLength > maxRestoreUpload {
 		adminError(w, http.StatusBadRequest, "invalid_snapshot")
 		return
 	}
@@ -110,7 +105,11 @@ func (r *Runtime) postDatabaseRestore(w http.ResponseWriter, req *http.Request) 
 	}
 	defer func() { _ = os.RemoveAll(staged) }()
 	upload := filepath.Join(staged, "upload.db")
-	if err := os.WriteFile(upload, uploaded, 0o600); err != nil {
+	if err := stageRestoreUpload(upload, req.Body, maxRestoreUpload); err != nil {
+		if errors.Is(err, errInvalidRestoreUpload) {
+			adminError(w, http.StatusBadRequest, "invalid_snapshot")
+			return
+		}
 		adminError(w, http.StatusServiceUnavailable, "restore_unavailable")
 		return
 	}
@@ -131,6 +130,39 @@ func (r *Runtime) postDatabaseRestore(w http.ResponseWriter, req *http.Request) 
 		// already happened.
 		"note": "restored into a new file; stop the service and point --database at it to use this snapshot",
 	})
+}
+
+var errInvalidRestoreUpload = errors.New("invalid snapshot upload")
+
+// stageRestoreUpload does not accumulate the uploaded database in memory. Create
+// the actual Windows owner-only DACL (or POSIX mode) before any bytes are written.
+func stageRestoreUpload(path string, src io.Reader, maxBytes int64) (err error) {
+	var header [16]byte
+	if _, err := io.ReadFull(src, header[:]); err != nil || !looksLikeSQLite(header[:]) || maxBytes < int64(len(header)) {
+		return errInvalidRestoreUpload
+	}
+	file, err := identity.CreateOwnerOnlyFile(path)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = errors.Join(err, file.Close())
+		if err != nil {
+			_ = os.Remove(path)
+		}
+	}()
+	if err := identity.CheckOwnerOnlyFile(file); err != nil {
+		return err
+	}
+	if _, err := file.Write(header[:]); err != nil {
+		return err
+	}
+	remaining := maxBytes - int64(len(header))
+	n, err := io.Copy(file, io.LimitReader(src, remaining+1))
+	if err != nil || n > remaining {
+		return errInvalidRestoreUpload
+	}
+	return file.Sync()
 }
 
 // looksLikeSQLite checks the SQLite file header. The format begins with a fixed

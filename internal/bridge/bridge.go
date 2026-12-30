@@ -2,7 +2,6 @@
 package bridge
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -490,7 +489,12 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid upload path", http.StatusBadRequest)
 			return
 		}
+		controller := http.NewResponseController(w)
+		deadlineErr := controller.SetReadDeadline(time.Now().Add(30 * time.Second))
 		project, upload, err := resource.PyPIUploadBody(r.Header, r.Body, r.ContentLength)
+		if deadlineErr == nil {
+			_ = controller.SetReadDeadline(time.Time{})
+		}
 		if err != nil {
 			http.Error(w, "invalid upload", http.StatusBadRequest)
 			return
@@ -500,7 +504,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = upload
 		upstreamPath = "/legacy/" + string(project)
 	}
-	var cargoBody []byte
+	var cargoBody *os.File
 	if b.driver == "cargo" && strings.HasPrefix(upstreamPath, resource.CargoPublishPath) {
 		if r.Method != "PUT" || upstreamPath != resource.CargoPublishPath || r.URL.RawPath != "" || r.URL.RawQuery != "" || r.URL.ForceQuery || r.Header.Get("Content-Type") != "application/octet-stream" || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Encoding") != "" || len(r.TransferEncoding) != 0 || len(r.Trailer) != 0 {
 			http.Error(w, "invalid Cargo upload", http.StatusBadRequest)
@@ -521,6 +525,7 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cargoBody = data
+		defer func() { _ = cargoBody.Close(); _ = os.Remove(cargoBody.Name()) }()
 		upstreamPath = resource.CargoPublishPath + "/" + name
 	}
 	res, action, err := resource.ResolveDriver(kind, b.driver, r.Method, upstreamPath, r.URL.RawQuery)
@@ -550,8 +555,8 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	forwardReq.Header.Del("Authorization")
 	forwardReq.Header.Del("Proxy-Authorization")
 	if cargoBody != nil {
-		forwardReq.Body = io.NopCloser(bytes.NewReader(cargoBody))
-		forwardReq.ContentLength = int64(len(cargoBody))
+		forwardReq.Body = cargoBody
+		forwardReq.ContentLength = r.ContentLength
 		forwardReq.URL.RawPath = ""
 	}
 

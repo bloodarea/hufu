@@ -4,7 +4,6 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/tls"
@@ -18,6 +17,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +42,9 @@ type controlPeer struct {
 func (r *Runtime) serveControlStream(ctx context.Context, stream *tunnel.Stream, conn *tls.Conn) {
 	defer stream.Close()
 	peer := r.peerForTLS(conn)
+	if admitted, ok := ctx.Value(tunnelAdmissionKey{}).(string); ok {
+		peer.deviceID = admitted
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return
@@ -53,9 +56,6 @@ func (r *Runtime) serveControlStream(ctx context.Context, stream *tunnel.Stream,
 		response := r.dispatchControl(ctx, peer, frame)
 		if err := protocol.WriteControlFrame(stream, response); err != nil {
 			return
-		}
-		if peer.deviceID == "" {
-			peer.deviceID = r.lookupDeviceID(ctx, peer.pubkey)
 		}
 	}
 }
@@ -199,6 +199,9 @@ func bindErrorCode(err error) protocol.ErrorCode {
 func (r *Runtime) serveProxyStream(ctx context.Context, stream *tunnel.Stream, conn *tls.Conn) {
 	defer stream.Close()
 	peer := r.peerForTLS(conn)
+	if admitted, ok := ctx.Value(tunnelAdmissionKey{}).(string); ok {
+		peer.deviceID = admitted
+	}
 	header, err := protocol.ReadProxyRequest(stream)
 	if err != nil {
 		return
@@ -212,6 +215,19 @@ func (r *Runtime) serveProxyStream(ctx context.Context, stream *tunnel.Stream, c
 		_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusBadRequest, Error: protocol.ErrInvalidResource})
 		return
 	}
+	flowCtx, cleanup, err := r.RegisterManagedFlow(ctx, peer.deviceID)
+	if err != nil {
+		code := protocol.ErrDeviceInactive
+		if errors.Is(err, ErrGlobalKillSwitchEnabled) {
+			code = protocol.ErrGlobalKillSwitch
+		}
+		_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusForbidden, Error: code})
+		return
+	}
+	defer cleanup()
+	stop := context.AfterFunc(flowCtx, func() { _ = stream.Close() })
+	defer stop()
+	ctx = flowCtx
 	release, status := r.proxyAdmissions.tryAcquire(peer.deviceID)
 	if status != 0 {
 		_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: status, Error: protocol.ErrResourceExhausted})
@@ -229,6 +245,10 @@ func (r *Runtime) serveProxyStream(ctx context.Context, stream *tunnel.Stream, c
 		_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusBadGateway, Error: protocol.ErrSourceError})
 		return
 	}
+	if decision.Action == resource.GitPull || decision.Action == resource.GitPush {
+		provider.RedirectGuard = gitProxyRedirectGuard(provider.BaseURL, header.Method, decision.Resource, decision.Action)
+		provider.HideUpstreamLocation = true
+	}
 	body, contentLength, err := proxyBody(stream, header.Headers)
 	if decision.Action == resource.ModelDownload && (contentLength != 0 || requestPath.ForceQuery || requestPath.EscapedPath() != requestPath.Path) {
 		_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusBadRequest, Error: protocol.ErrInvalidResource})
@@ -239,12 +259,20 @@ func (r *Runtime) serveProxyStream(ctx context.Context, stream *tunnel.Stream, c
 		return
 	}
 	if decision.Action == resource.PyPIPublish {
+		if err := stream.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
+			return
+		}
 		project, upload, err := resource.PyPIUploadBody(http.Header(header.Headers), body, contentLength)
+		if err == nil {
+			defer func() { _ = upload.Close(); _ = os.Remove(upload.Name()) }()
+		}
+		if deadlineErr := stream.SetReadDeadline(time.Time{}); deadlineErr != nil {
+			return
+		}
 		if err != nil {
 			_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusBadRequest, Error: protocol.ErrInvalidResource})
 			return
 		}
-		defer func() { _ = upload.Close(); _ = os.Remove(upload.Name()) }()
 		if project != decision.Resource || requestPath.ForceQuery || requestPath.EscapedPath() != requestPath.Path {
 			_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusBadRequest, Error: protocol.ErrInvalidResource})
 			return
@@ -267,6 +295,9 @@ func (r *Runtime) serveProxyStream(ctx context.Context, stream *tunnel.Stream, c
 			return
 		}
 		name, data, err := resource.ParseCargoPublish(body, contentLength)
+		if err == nil {
+			defer func() { _ = data.Close(); _ = os.Remove(data.Name()) }()
+		}
 		if deadlineErr := stream.SetReadDeadline(time.Time{}); deadlineErr != nil {
 			return
 		}
@@ -274,7 +305,7 @@ func (r *Runtime) serveProxyStream(ctx context.Context, stream *tunnel.Stream, c
 			_ = protocol.WriteProxyResponse(stream, protocol.ProxyResponse{StatusCode: http.StatusBadRequest, Error: protocol.ErrInvalidResource})
 			return
 		}
-		body = io.NopCloser(bytes.NewReader(data))
+		body = data
 		requestPath.Path = resource.CargoPublishPath
 	}
 	incoming, err := http.NewRequestWithContext(proxy.ContextWithDeviceID(ctx, peer.deviceID), header.Method, requestPath.String(), body)
@@ -305,6 +336,26 @@ func (r *Runtime) serveProxyStream(ctx context.Context, stream *tunnel.Stream, c
 	writer := newProxyStreamWriter(stream)
 	proxyServer.ServeHTTP(writer, incoming)
 	writer.finish()
+}
+
+// Git same-origin redirects must stay within the resource/action authorized by
+// the gateway. POST can lose its method/body on a redirect; don't follow it.
+func gitProxyRedirectGuard(baseURL, method string, res resource.Resource, action resource.Action) func(*url.URL, *url.URL) bool {
+	base, err := url.Parse(baseURL)
+	return func(_, target *url.URL) bool {
+		if err != nil || base == nil || target == nil || target.User != nil || target.Opaque != "" || target.Fragment != "" || (method != http.MethodGet && method != http.MethodHead) {
+			return false
+		}
+		if !strings.EqualFold(base.Scheme, target.Scheme) || !strings.EqualFold(base.Host, target.Host) {
+			return false
+		}
+		prefix := strings.TrimSuffix(path.Clean("/"+strings.TrimLeft(base.Path, "/")), "/")
+		if !strings.HasPrefix(target.Path, prefix+"/") || target.EscapedPath() != target.Path {
+			return false
+		}
+		got, verb, resolveErr := resource.Resolve("genericgit", method, strings.TrimPrefix(target.Path, prefix), target.RawQuery)
+		return resolveErr == nil && got == res && verb == action
+	}
 }
 
 func decisionErrorCode(reason authz.ReasonCode) protocol.ErrorCode {

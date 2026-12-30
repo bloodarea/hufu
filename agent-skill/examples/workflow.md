@@ -101,4 +101,4 @@ Verify digest and corresponding Hufu audit; don't alter global config or Docker 
 
 Return redacted operation/result, status, explicit missing grant or route, and cleanup outcome. All external operations are performed within Hufu authorization or the explicitly granted helper/lease delegation.
 
-The portable help-only check `sh examples/help-check.sh /absolute/path/to/hufu` uses dummy placeholders and does not execute real operations. See [verification](../evidence/verification.md).
+The portable help-only check `sh examples/help-check.sh /absolute/path/to/hufu` uses dummy placeholders and does not execute real operations. See [verification](verification.md).

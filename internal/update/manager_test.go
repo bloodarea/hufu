@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -230,5 +231,40 @@ func TestRejectUnsafeMismatchedAndSchemaChangedPackages(t *testing.T) {
 				t.Fatal("journal left on preflight failure")
 			}
 		})
+	}
+}
+
+// A stable candidate must remain visible after a complete page of prereleases.
+func TestLatestPagesStableAndLimit(t *testing.T) {
+	for _, truncated := range []bool{false, true} {
+		calls := 0
+		m := New(false, 5)
+		m.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			want := feed
+			if calls > 1 {
+				want += "&page=" + strconv.Itoa(calls)
+			}
+			if r.URL.String() != want {
+				t.Fatalf("unexpected feed URL: %s", r.URL)
+			}
+			rows := make([]release, feedPageSize)
+			for i := range rows {
+				rows[i] = release{Tag: "v99.0.0-beta.1", Prerelease: true}
+			}
+			if calls == 2 && !truncated {
+				rows = []release{{Tag: "v9.2.0"}}
+			}
+			b, _ := json.Marshal(rows)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b)), Header: http.Header{"Link": []string{"<https://evil.example/>; rel=next"}}}, nil
+		})
+		r, err := m.latest(context.Background())
+		if truncated {
+			if err == nil || err.Error() != "update_feed_page_limit" || calls != feedMaxPages || !m.checked.IsZero() {
+				t.Fatalf("truncated feed: calls=%d result=%+v err=%v", calls, r, err)
+			}
+		} else if err != nil || r.Tag != "v9.2.0" || calls != 2 {
+			t.Fatalf("paging: calls=%d result=%+v err=%v", calls, r, err)
+		}
 	}
 }

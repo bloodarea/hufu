@@ -64,7 +64,11 @@ func verifyCLICargo(t *testing.T, db *sql.DB, device, client string, args, env [
 			}
 			http.NotFound(w, r)
 		case "/api/v1/crates/new":
-			name, _, err := resource.ParseCargoPublish(r.Body, r.ContentLength)
+			name, upload, err := resource.ParseCargoPublish(r.Body, r.ContentLength)
+			if upload != nil {
+				defer os.Remove(upload.Name())
+				defer upload.Close()
+			}
 			if r.Method != "PUT" || name != "hufu-cargo-fixture" || err != nil {
 				http.Error(w, "invalid upload", 400)
 				return

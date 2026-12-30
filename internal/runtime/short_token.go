@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -253,7 +254,14 @@ func (s tokenTxSource) KillSwitch(ctx context.Context) (bool, error) {
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
-	return v == "1" || v == "true", err
+	if err != nil {
+		return false, err
+	}
+	parsed, parseErr := strconv.ParseBool(strings.TrimSpace(v))
+	if parseErr != nil {
+		return false, errors.New("runtime: invalid global kill switch")
+	}
+	return parsed, nil
 }
 func (s tokenTxSource) Device(ctx context.Context, id string) (authz.Device, error) {
 	var d authz.Device

@@ -121,6 +121,18 @@ func (s Security) desktopSession(w http.ResponseWriter, r *http.Request) {
 		authError(w, ErrInvalidCredentials)
 		return
 	}
+	// A regular network caller cannot mint this short-lived, one-use grant.
+	var input struct {
+		Capability string `json:"capability"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if !s.DesktopGrant.Consume(input.Capability, s.nowClock().Now()) {
+		authError(w, ErrInvalidCredentials)
+		return
+	}
+	input.Capability = ""
 	status, e := s.PasswordLogin.Status(r.Context())
 	if e != nil {
 		authError(w, ErrUnavailable)

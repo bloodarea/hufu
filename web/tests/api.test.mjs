@@ -70,3 +70,18 @@ test('only credential reveal or gated setup can carry an authenticator seed', as
   const wrongShape = createAPI(async () => json({totp_seed:'synthetic',password:'not allowed'}));
   await assert.rejects(() => wrongShape.request('/settings/totp/setup'), /凭据保护契约/);
 });
+
+test('committed-effect-pending accepts only fixed code and mutation routes, never reflected response fields', async () => {
+  const routes=['/devices/d1/pause','/devices/d1/resume','/devices/d1/revoke','/credentials/c1/retry-revoke','/providers'];
+  for (const path of routes) {
+    for (const code of ['state_committed_effect_pending','irrelevant']) {
+      const client=createAPI(async url=>url.endsWith('/csrf')?new Response(null,{status:204}):new Response(JSON.stringify({code,message:'opaque upstream text'}),{status:503,headers:{'content-type':'application/json'}}),()=> '__Host-hufu_admin_csrf=test');
+      await assert.rejects(client.request(path,{method:'POST'}),err=>{
+        assert.equal(err.status,503);
+        assert.equal(err.stateCommittedEffectPending===true,code==='state_committed_effect_pending'&&path!=='/providers');
+        assert.doesNotMatch(err.message,/opaque upstream text/);
+        return true;
+      });
+    }
+  }
+});

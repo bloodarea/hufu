@@ -626,8 +626,26 @@
   },
   {
     "assert": {
-      "selector": "#managePasskey",
+      "selector": "#passkeyStatus",
       "visible": true
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#passkeyStatus",
+      "contains": "未启用"
+    }
+  },
+  {
+    "assertCount": {
+      "selector": "#managePasskey",
+      "exactly": 0
+    }
+  },
+  {
+    "assertCount": {
+      "selector": "#passkeyLogin[hidden]",
+      "exactly": 1
     }
   },
   {
@@ -695,6 +713,12 @@
     "click": "[data-setting=\"appearance\"]"
   },
   {
+    "assertCount": {
+      "selector": "#settings-appearance .seg-control button.on:not([data-theme-choice])",
+      "exactly": 0
+    }
+  },
+  {
     "wait": 400
   },
   {
@@ -755,7 +779,16 @@
     "shot": "16-settings-about"
   },
   {
-    "click": "[data-view=\"overview\"]"
+    "eval": "document.getElementById('homeDetails').open=false"
+  },
+  {
+    "click": "#sideGateway"
+  },
+  {
+    "assertCount": {
+      "selector": "#homeDetails[open]",
+      "exactly": 1
+    }
   },
   {
     "wait": 500

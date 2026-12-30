@@ -37,7 +37,7 @@ DESKTOP_TARGETS = ("windows-amd64",)
 SKILL_FILES = (
     "README.md", "SKILL.md", "cli-contract.tsv", "commands.md", "json-output.md", "safety.md",
     "examples/commands.tsv", "examples/help-check.sh", "examples/workflow.md",
-    "evidence/verification.md",
+    "examples/verification.md",
 )
 
 

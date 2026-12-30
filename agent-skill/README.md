@@ -14,7 +14,7 @@ The intended outcome: a first-time Agent can enroll safely, use a previously enr
 | [cli-contract.tsv](cli-contract.tsv) | Pipe-delimited measured command and flag manifest |
 | [examples/commands.tsv](examples/commands.tsv) | Help-only argv templates |
 | [examples/help-check.sh](examples/help-check.sh) | Detached help check (POSIX sh) |
-| [evidence/verification.md](evidence/verification.md) | Test scope and verified limits |
+| [examples/verification.md](examples/verification.md) | Test scope and verified limits |
 
 Consumer syntax check (no network or enrollment):
 

@@ -3,6 +3,7 @@ package resource
 
 import (
 	"errors"
+	"github.com/bloodarea/hufu/internal/privatefile"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -35,6 +36,9 @@ func PyPIUploadBody(headers http.Header, body io.Reader, size int64) (Resource, 
 			os.Remove(f.Name())
 		}
 	}()
+	if err := privatefile.Harden(f); err != nil {
+		return "", nil, fail
+	}
 	if _, err := io.CopyN(f, body, size); err != nil {
 		return "", nil, fail
 	}

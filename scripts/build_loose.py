@@ -59,8 +59,6 @@ def layout(directory, os_name, arch, edition, dll=False):
     for name in SKILL:
         shutil.copy2(ROOT / "agent-skill" / name, skill / name)
     shutil.copytree(ROOT / "agent-skill/examples", skill / "examples")
-    (skill / "evidence").mkdir()
-    shutil.copy2(ROOT / "agent-skill/evidence/verification.md", skill / "evidence/verification.md")
     runtime = directory / "runtime"
     runtime.mkdir(exist_ok=True)
     dep = ("Requires installed Microsoft Edge WebView2 Runtime. Windows system libraries are loaded by the OS.\n"

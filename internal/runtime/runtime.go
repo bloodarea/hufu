@@ -93,18 +93,21 @@ type Runtime struct {
 	workerWG       sync.WaitGroup
 	// desktopMode mirrors cfg.DesktopMode for the security wiring, so the
 	// passwordless gate is decided in exactly one place.
-	desktopMode     bool
-	tunnelMu        sync.Mutex
-	tunnelConns     map[net.Conn]struct{}
-	tunnelSessions  map[*tunnel.Session]struct{}
-	tunnelCtx       context.Context
-	tunnelCancel    context.CancelFunc
-	errorCh         chan error
-	started         atomic.Bool
-	stopping        atomic.Bool
-	shutdownOnce    sync.Once
-	shutdownErr     error
-	shutdownDrained bool
+	desktopMode       bool
+	desktopGrant      admin.DesktopGrant
+	tunnelMu          sync.Mutex
+	tunnelConns       map[net.Conn]struct{}
+	tunnelSessions    map[*tunnel.Session]struct{}
+	tunnelCtx         context.Context
+	tunnelCancel      context.CancelFunc
+	errorCh           chan error
+	started           atomic.Bool
+	stopping          atomic.Bool
+	shutdownOnce      sync.Once
+	shutdownForceOnce sync.Once
+	shutdownDone      chan struct{}
+	shutdownErr       error
+	shutdownDrained   bool
 }
 
 // Open initializes config, KEK, SQLite/migrations, identity, binding and audit.
@@ -413,6 +416,7 @@ func (r *Runtime) adminHandler(origin string) (http.Handler, error) {
 		// runtime leaves DesktopMode false, so this stays closed and a remote
 		// visitor must present the password and any enabled second factor.
 		DesktopPasswordless: r.desktopMode,
+		DesktopGrant:        &r.desktopGrant,
 		PasswordLogin:       r.passwordLogin(),
 		DesktopAdmin:        r.desktopAdminName,
 		// A local visitor may create the first administrator without the terminal
@@ -467,7 +471,6 @@ func (r *Runtime) adminHandler(origin string) (http.Handler, error) {
 		"PUT /api/v1/settings/totp":                          r.setTOTP(auth),
 		"PUT /api/v1/settings/auth":                          http.HandlerFunc(r.settingsAuth),
 		"GET /api/v1/auth/bootstrap":                         http.HandlerFunc(r.getBootstrap),
-		"POST /api/v1/auth/bootstrap":                        http.HandlerFunc(r.postBootstrap),
 		"GET /api/v1/settings/database/backup":               http.HandlerFunc(r.getDatabaseBackup),
 		"POST /api/v1/settings/database/restore":             http.HandlerFunc(r.postDatabaseRestore),
 		"POST /api/v1/settings/kek/rotate":                   http.HandlerFunc(r.postDesktopKEKRotation),
@@ -674,6 +677,8 @@ func (r *Runtime) acceptTunnels(ctx context.Context, listener net.Listener) {
 	}
 }
 
+type tunnelAdmissionKey struct{}
+
 func (r *Runtime) serveTunnelConnection(ctx context.Context, conn net.Conn) {
 	defer r.tunnelWG.Done()
 	defer func() {
@@ -697,6 +702,19 @@ func (r *Runtime) serveTunnelConnection(ctx context.Context, conn net.Conn) {
 	r.tunnelMu.Lock()
 	r.tunnelSessions[session] = struct{}{}
 	r.tunnelMu.Unlock()
+	// Only enrolled peers enter the lifecycle registry. Unenrolled peers
+	// retain the binding-only path and cannot use resource RPCs.
+	if device.DeviceID != "" {
+		unregister, registerErr := r.credentialService.Registry().RegisterSession(ctx, device.DeviceID, session)
+		if registerErr != nil {
+			_ = session.Close()
+			r.tunnelMu.Lock()
+			delete(r.tunnelSessions, session)
+			r.tunnelMu.Unlock()
+			return
+		}
+		defer unregister()
+	}
 	defer func() {
 		r.tunnelMu.Lock()
 		delete(r.tunnelSessions, session)
@@ -705,6 +723,7 @@ func (r *Runtime) serveTunnelConnection(ctx context.Context, conn net.Conn) {
 	}()
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	streamCtx = context.WithValue(streamCtx, tunnelAdmissionKey{}, device.DeviceID)
 	r.tunnelWG.Add(2)
 	go func() {
 		defer r.tunnelWG.Done()
@@ -774,15 +793,31 @@ func (r *Runtime) Shutdown(ctx context.Context) error {
 		defer cancel()
 		ctx = bounded
 	}
-	r.shutdownOnce.Do(func() { r.shutdownErr = r.shutdown(ctx) })
-	return r.shutdownErr
+	r.shutdownOnce.Do(func() {
+		r.shutdownDone = make(chan struct{})
+		go func() {
+			r.shutdownErr = r.shutdown()
+			close(r.shutdownDone)
+		}()
+	})
+	select {
+	case <-r.shutdownDone:
+		return r.shutdownErr
+	case <-ctx.Done():
+		// A timed-out caller may force transport cancellation, but it cannot
+		// make outstanding workers disappear or release the database lock.
+		r.shutdownForceOnce.Do(func() { go r.forceCloseTransports() })
+		return ctx.Err()
+	}
 }
 
-func (r *Runtime) shutdown(ctx context.Context) error {
+func (r *Runtime) shutdown() error {
 	r.stopping.Store(true)
+	r.killSwitchMu.Lock()
 	if r.killSwitchCancel != nil {
 		r.killSwitchCancel()
 	}
+	r.killSwitchMu.Unlock()
 	r.adminGate.Lock()
 	r.adminAccepting = false
 	r.adminGate.Unlock()
@@ -798,65 +833,43 @@ func (r *Runtime) shutdown(ctx context.Context) error {
 	if r.tunnelCancel != nil {
 		r.tunnelCancel()
 	}
-	if !r.started.Load() {
-		return r.closeDatabase()
-	}
 	if r.adminServeDone != nil {
-		select {
-		case <-r.adminServeDone:
-		case <-ctx.Done():
-		}
+		<-r.adminServeDone
 	}
-
-	adminDone := make(chan struct{})
-	go func() { r.adminRequests.Wait(); close(adminDone) }()
-	tunnelDone := make(chan struct{})
-	go func() { r.tunnelWG.Wait(); close(tunnelDone) }()
-	select {
-	case <-adminDone:
-	case <-ctx.Done():
+	// The admission gate and listener are closed. Do not close storage, even
+	// after the caller's timeout, until all users have actually settled.
+	r.adminRequests.Wait()
+	r.tunnelWG.Wait()
+	r.workerWG.Wait()
+	if r.adminServer != nil {
+		_ = r.adminServer.Close()
 	}
-	select {
-	case <-tunnelDone:
-	case <-ctx.Done():
-	}
-	workerDone := make(chan struct{})
-	go func() { r.workerWG.Wait(); close(workerDone) }()
-	select {
-	case <-workerDone:
-	case <-ctx.Done():
-	}
-	if ctx.Err() != nil {
-		if r.adminServer != nil {
-			_ = r.adminServer.Close()
-		}
-		r.tunnelMu.Lock()
-		for conn := range r.tunnelConns {
-			_ = conn.Close()
-		}
-		for session := range r.tunnelSessions {
-			_ = session.Close()
-		}
-		r.tunnelMu.Unlock()
-		forced := make(chan struct{})
-		go func() {
-			r.adminRequests.Wait()
-			r.tunnelWG.Wait()
-			r.workerWG.Wait()
-			close(forced)
-		}()
-		select {
-		case <-forced:
-			r.shutdownDrained = true
-		case <-time.After(time.Second):
-		}
-	} else {
-		r.shutdownDrained = true
-		if r.adminServer != nil {
-			_ = r.adminServer.Close() // Close idle keep-alive connections after active requests drained.
-		}
-	}
+	r.shutdownDrained = true
 	return r.closeDatabase()
+}
+
+// Closing transports may block, so do this separately from the caller waiting
+// on its deadline. Never hold the session map mutex while closing a session.
+func (r *Runtime) forceCloseTransports() {
+	if r.adminServer != nil {
+		_ = r.adminServer.Close()
+	}
+	r.tunnelMu.Lock()
+	conns := make([]net.Conn, 0, len(r.tunnelConns))
+	for conn := range r.tunnelConns {
+		conns = append(conns, conn)
+	}
+	sessions := make([]*tunnel.Session, 0, len(r.tunnelSessions))
+	for session := range r.tunnelSessions {
+		sessions = append(sessions, session)
+	}
+	r.tunnelMu.Unlock()
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
+	for _, session := range sessions {
+		_ = session.Close()
+	}
 }
 
 // closeDatabase releases the database handle first and only then the
@@ -900,6 +913,12 @@ func (r *Runtime) DesktopConfig() gui.DesktopConfig {
 		},
 		OnKillSwitch:    r.OnKillSwitch,
 		SPKIFingerprint: r.SPKIFingerprint(),
+		DesktopCapability: func() string {
+			if !r.desktopMode || r.stopping.Load() {
+				return ""
+			}
+			return r.desktopGrant.Issue(time.Now())
+		},
 	}
 }
 

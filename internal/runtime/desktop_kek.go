@@ -56,6 +56,13 @@ func (d *DesktopService) DesktopConfig() gui.DesktopConfig {
 	cfg.KEKRotationUpdates = d.updates
 	cfg.UpdateQuit = d.updateQuit
 	cfg.OnQuit = func() error { return d.Shutdown(context.Background()) }
+	// Resolve the current runtime each time: rotation replaces the underlying
+	// session authority, so a stale callback must not mint against the old grant.
+	cfg.DesktopCapability = func() string {
+		var grant string
+		d.WithRuntime(func(r *Runtime) { grant = r.DesktopConfig().DesktopCapability() })
+		return grant
+	}
 	cfg.TrayState = func() gui.TrayStatus {
 		status := gui.KillSwitch
 		d.WithRuntime(func(r *Runtime) { status = r.TrayStatus() })
@@ -74,7 +81,7 @@ func (d *DesktopService) DesktopConfig() gui.DesktopConfig {
 func (d *DesktopService) WithRuntime(fn func(*Runtime)) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closed || d.done != nil || d.current == nil {
+	if d.closed || d.done != nil || d.current == nil || d.current.stopping.Load() {
 		return false
 	}
 	fn(d.current)
@@ -125,7 +132,7 @@ func (r *Runtime) postDesktopKEKRotation(w http.ResponseWriter, req *http.Reques
 func (d *DesktopService) queueRotation(r *Runtime, ready <-chan struct{}) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closed || d.done != nil || d.updateArmed || d.current != r || d.ctx.Err() != nil {
+	if d.closed || d.done != nil || d.updateArmed || d.current != r || r.stopping.Load() || d.ctx.Err() != nil {
 		return false
 	}
 	d.done = make(chan struct{})
@@ -149,11 +156,15 @@ func (d *DesktopService) queueRotation(r *Runtime, ready <-chan struct{}) bool {
 
 func (d *DesktopService) rotate(old *Runtime) (*Runtime, gui.KEKRotationStatus) {
 	status := gui.KEKRotationStatus{Code: "drain_failed"}
-	if err := old.Shutdown(context.Background()); err == nil && old.shutdownDrained {
-		ctx, cancel := context.WithTimeout(d.ctx, 2*time.Minute)
-		status = old.rotateLocalKEK(ctx)
-		cancel()
+	if err := old.Shutdown(context.Background()); err != nil || !old.shutdownDrained {
+		// Retain the draining runtime for a later quit retry. Opening a new
+		// control plane before the old workers exit would overlap database use.
+		status.RestartFailed = true
+		return old, status
 	}
+	rotationCtx, finishRotation := context.WithTimeout(d.ctx, 2*time.Minute)
+	status = old.rotateLocalKEK(rotationCtx)
+	finishRotation()
 	if d.ctx.Err() != nil {
 		return nil, status
 	}

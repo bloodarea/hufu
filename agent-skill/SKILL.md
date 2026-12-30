@@ -33,7 +33,7 @@ For every Hufu-managed resource, use only the authorized Hufu route. **Fail clos
 | Hugging Face / ModelScope | `hufu model download --provider ... --driver ... --repo ... --file ... --out ...`; never use public-direct for a managed task. |
 | Vault/OpenBao dynamic credentials | Prefer `hufu lease exec --provider ... -- trusted-command ...`, issue/revoke through gateway; credential files are an explicit last resort. |
 
-Read [examples/workflow.md](examples/workflow.md) for copyable Windows and POSIX command sequences, [commands.md](commands.md) for exact forms/required options, and [json-output.md](json-output.md) for parsing and redaction. Do not invent flags. The [CLI contract](cli-contract.tsv) is measured against the executable; help does not prove permissions or native routing. [Verification](evidence/verification.md) explains test scope.
+Read [examples/workflow.md](examples/workflow.md) for copyable Windows and POSIX command sequences, [commands.md](commands.md) for exact forms/required options, and [json-output.md](json-output.md) for parsing and redaction. Do not invent flags. The [CLI contract](cli-contract.tsv) is measured against the executable; help does not prove permissions or native routing. [Verification](examples/verification.md) explains test scope.
 
 ## Failure rule
 

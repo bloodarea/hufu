@@ -25,6 +25,7 @@ function consoleApp() {
     setAttribute(name, value) { this[name] = value; }
     removeAttribute(name) { delete this[name]; }
     focus() {}
+    click() {this.listeners.click?.();}
     contains(other) { for (let el = other; el; el = el.parentElement) if (el === this) return true; return false; }
     getClientRects() { for (let el = this; el; el = el.parentElement) if (el.hidden) return []; return [{}]; }
     reset() {}
@@ -51,16 +52,19 @@ function consoleApp() {
   class Clock extends Date { static now() { return clock; } }
   class Events {
     static instances = [];
+    static CLOSED = 2;
+    readyState = 0;
     constructor(url) { this.url = url; this.listeners = {}; this.closed = false; Events.instances.push(this); }
     addEventListener(type, fn) { this.listeners[type] = fn; }
     close() { this.closed = true; }
   }
+  let timerSeq=0; const timers=new Map(); let downloadBlob;
   const fakeToastify = options => ({
     showToast() { $(options.selector).append(options.node); },
   });
-  const context = vm.createContext({ createNotices: options => createNotices({ ...options, toastify: fakeToastify, schedule: () => 1, cancel() {} }), bindTabKeys, syncTabStops, policyOptions, policySelection, validModelRepository, providerFields, providerConfig, modelProviderOrigin, ociUsername, basicRegistryCredentials, githubRepositories, wizardGuide, document, Date: Clock, URL, URLSearchParams, EventSource: Events, location: { origin: 'https://127.0.0.1:8443', hash: '' }, history: { replaceState() {} }, navigator: { clipboard: { async writeText(value) { clipboard = value; } } }, window: { addEventListener() {} }, api: { csrf: () => csrf(), request: (...args) => request(...args) }, idPath: id => id, initLayout() {}, prefs: { get: () => '' }, setTheme() {}, setAccessibility() {}, setTimeout: () => 1, clearTimeout() {}, setInterval: fn => { interval = fn; } });
-  vm.runInContext(source.replace(/^import .*;\r?$/gm, '') + '\nglobalThis.app = { state, date, ttl, timeMillis, expired, gateway, loadDevices, renderProviders, loadCredentials, actionsOf, auditRows, openEvents, providerForm, startConsole, safely, resetUpdate, renderUpdate, submit: form => modalSubmit(form) };', context);
-  return { app: context.app, $, Events, document, setCSRF(fn) { csrf = fn; }, setRequest(fn) { request = fn; }, setDesktop() { context.window.hufuDesktop = {}; context.app.renderUpdate(); }, advance(ms) { clock += ms; interval(); }, get clipboard() { return clipboard; }, form() { const fields = $('modalBody').querySelectorAll('input,select'); return { elements: { namedItem: name => fields.find(f => f.name === name) } }; } };
+  const context = vm.createContext({ createNotices: options => createNotices({ ...options, toastify: fakeToastify, schedule: () => 1, cancel() {} }), bindTabKeys, syncTabStops, policyOptions, policySelection, validModelRepository, providerFields, providerConfig, modelProviderOrigin, ociUsername, basicRegistryCredentials, githubRepositories, wizardGuide, document, Date: Clock, URL:class extends URL {static createObjectURL(blob){downloadBlob=blob;return 'blob:test';} static revokeObjectURL(){}}, Blob, URLSearchParams, EventSource: Events, location: { origin: 'https://127.0.0.1:8443', hash: '', search:'' }, history: { replaceState() {} }, navigator: { clipboard: { async writeText(value) { clipboard = value; } } }, window: { addEventListener() {} }, api: { csrf: () => csrf(), request: (...args) => request(...args) }, idPath: id => id, initLayout() {}, prefs: { get: () => '' }, setTheme() {}, setAccessibility() {}, setTimeout: fn => {const id=++timerSeq;timers.set(id,fn);return id;}, clearTimeout(id) {timers.delete(id);}, setInterval: fn => { interval = fn; } });
+  vm.runInContext(source.replace(/^import .*;\r?$/gm, '') + '\nglobalThis.app = { state, date, ttl, timeMillis, expired, gateway, loadDevices, loadCollection, loadAudit, exportAudit, confirmAction, syncLocalEnrollment, loadSettings, renderProviders, loadCredentials, actionsOf, auditRows, openEvents, providerForm, startConsole, safely, resetUpdate, renderUpdate, submit: form => modalSubmit(form) };', context);
+  return { app: context.app, $, Events, document, setCSRF(fn) { csrf = fn; }, setRequest(fn) { request = fn; }, setDesktop() { context.window.hufuDesktop = {}; context.app.renderUpdate(); }, setHost(authenticate) {context.location.search='?host=desktop';context.window.hufuDesktop={authenticate};}, setWebView(postMessage) {context.window.chrome={webview:{postMessage}};}, async flushTimers(){const pending=[...timers.values()];timers.clear();for(const f of pending)await f();await new Promise(resolve=>setImmediate(resolve));}, get downloadBlob(){return downloadBlob;}, advance(ms) { clock += ms; interval(); }, get clipboard() { return clipboard; }, form() { const fields = $('modalBody').querySelectorAll('input,select'); return { elements: { namedItem: name => fields.find(f => f.name === name) } }; } };
 }
 
 const pin = digit => 'sha256:' + digit.repeat(64);
@@ -93,7 +97,7 @@ test('normal anonymous Web startup falls back to login without a session-expired
     throw Object.assign(new Error('unauthenticated'), { status: 401 });
   });
   await c.app.startConsole();
-  assert.deepEqual(paths, ['/auth/bootstrap', '/auth/desktop-session', '/session']);
+  assert.deepEqual(paths, ['/auth/bootstrap', '/session']);
   assert.equal(c.document.body.dataset.consoleState, 'login');
   assert.equal(c.$('startupScreen').hidden, true);
   assert.equal(c.$('loginScreen').hidden, false);
@@ -157,14 +161,64 @@ test('credential ledger reads status/retry_count and seconds until expiry', asyn
   await c.app.loadCredentials(); assert.match(c.$('credentialList').textContent, /revoke_pending/); assert.match(c.$('credentialList').textContent, /重试 3 次/); assert.match(c.$('credentialList').textContent, /90 秒/);
 });
 
-test('C9 audit SSE keeps EventSource for reconnect and rejects legacy or extra fields', () => {
-  const c = consoleApp(); c.app.openEvents(); const stream = c.Events.instances[0];
-  stream.onopen(); stream.onerror(); c.app.openEvents(); assert.equal(c.Events.instances.length, 1); assert.equal(stream.closed, false);
-  const event = { id: 'event-1', time: new Date(initialNow).toISOString(), kind: 'git:pull', outcome: 'ALLOW' };
-  stream.listeners.audit({ data: JSON.stringify(event), lastEventId: event.id });
-  assert.equal(c.app.state.audit.length, 1); assert.match(c.$('auditList').textContent, /2026/); assert.match(c.$('auditList').textContent, /ALLOW/);
-  for (const data of [{ id: 'bad', ts: initialNow, action: 'git:push', decision: 'DENY' }, { ...event, id: 'extra', secret: 'rejected' }]) stream.listeners.audit({ data: JSON.stringify(data), lastEventId: data.id });
-  stream.listeners.audit({ data: JSON.stringify({ ...event, id: 'mismatch' }), lastEventId: 'another' }); assert.equal(c.app.state.audit.length, 1);
+test('C9 SSE keeps transient reconnects, refreshes durable rows and restarts on gap or closed', async () => {
+  const c = consoleApp(); c.app.state.session={}; c.app.state.view='audit';
+  let reads=0;
+  c.setRequest(async path => {assert.equal(path,'/audit');reads++;return [{id:'disk-1', actor_type:'device', device_id:'d1', time:new Date(initialNow).toISOString(), kind:'git:pull', outcome:'ALLOW'}]});
+  c.app.openEvents(); const stream=c.Events.instances[0];
+  stream.onopen(); await c.flushTimers(); assert.equal(reads,1);
+  stream.onerror(); c.app.openEvents(); assert.equal(c.Events.instances.length,1); assert.equal(stream.closed,false);
+  const event={id:'stream-1',time:new Date(initialNow).toISOString(),kind:'git:pull',outcome:'ALLOW'};
+  stream.listeners.audit({data:JSON.stringify(event),lastEventId:event.id}); await c.flushTimers();
+  assert.equal(reads,2); assert.equal(c.app.state.audit.length,1); assert.equal(c.app.state.audit[0].id,'disk-1'); assert.match(c.$('auditList').textContent,/设备：d1/);
+  for(const data of [{id:'bad', ts:initialNow, action:'git:push',decision:'DENY'}, {...event,secret:'rejected'}]) stream.listeners.audit({data:JSON.stringify(data),lastEventId:data.id});
+  stream.listeners.audit({data:JSON.stringify(event),lastEventId:'wrong'});await c.flushTimers();assert.equal(reads,2);
+  stream.listeners.gap();assert.equal(stream.closed,true);await c.flushTimers();assert.equal(c.Events.instances.length,2);assert.equal(reads,3);
+  const next=c.Events.instances[1];next.onopen();await c.flushTimers();assert.equal(reads,4);
+  next.readyState=c.Events.CLOSED;next.onerror();await c.flushTimers();assert.equal(c.Events.instances.length,3);assert.equal(reads,5);
+});
+test('management paging traverses 201 and 501 rows, retaining pending scope and refusing bad cursors', async () => {
+  const c=consoleApp();
+  for(const [key,count] of [['devices',201],['policies',501],['providers',201],['credentials',201]]) {
+    const ids=Array.from({length:count},(_,i)=>({id:key+'-'+i}));
+    const calls=[];
+    c.setRequest(async(path,{query:{limit,offset}})=>{calls.push(offset);assert.equal(path,'/'+key);return {[key]:ids.slice(offset,offset+limit),pending_bind_requests:[{id:'pending'}],next_offset:offset+limit<count?offset+limit:null};});
+    const result=await c.app.loadCollection('/'+key,key);
+    assert.equal(result[key].length,count);assert.equal(result[key].at(-1).id,key+'-'+(count-1));assert.equal(result.pending_bind_requests[0].id,'pending');assert.equal(calls.length,Math.ceil(count/100));
+  }
+  c.setRequest(async()=>({devices:[{id:'one'}],next_offset:0}));
+  await assert.rejects(c.app.loadCollection('/devices','devices'),/分页响应异常/);
+});
+test('audit export requires successful current-query REST snapshot; failed refresh never exports old records', async () => {
+  const c=consoleApp(); let fail=false;
+  c.setRequest(async()=>{if(fail)throw Object.assign(new Error('fixture failure'),{status:503});return [{id:'disk-1',actor_type:'device',device_id:'d1',provider_id:'p1',outcome:'ALLOW'}]});
+  await c.app.loadAudit(); c.app.exportAudit('json'); const blob=c.downloadBlob;
+  assert.equal(JSON.parse(await blob.text())[0].device_id,'d1');
+  assert.equal(c.$('exportAuditJSON').disabled,false);
+  c.$('auditDevice').value='d2'; c.app.exportAudit('json'); assert.equal(c.downloadBlob,blob);
+  fail=true;await c.app.loadAudit();assert.equal(c.app.state.audit.length,0);assert.equal(c.$('exportAuditJSON').disabled,true);
+  c.app.exportAudit('json');assert.equal(c.downloadBlob,blob);
+  c.app.auditRows('auditList',[{id:'unattributed',kind:'git:pull',outcome:'ALLOW'}]);assert.match(c.$('auditList').textContent,/来源未提供/);assert.doesNotMatch(c.$('auditList').textContent,/本机/);
+});
+test('committed pending-effect response reads authority and is not shown as unsubmitted', async()=>{
+  const c=consoleApp();let after=0;
+  c.setRequest(async()=>{throw Object.assign(new Error('fixture failure'),{status:503,stateCommittedEffectPending:true});});
+  c.app.confirmAction('暂停','确认','/devices/d1/pause','POST',{},false,async()=>{after++});
+  await c.app.submit(c.form()); assert.equal(after,1); assert.match(c.$('toast').textContent,/状态已提交，回收待处理/);
+});
+test('local enrollment requires bridge, connected gateway and valid access code; IP not a fake field', async()=>{
+  const c=consoleApp(); const outgoing=[]; c.setWebView(x=>outgoing.push(x));
+  c.app.gateway({gateway:{status:'running'}});assert.equal(c.$('enrollLocal').disabled,true);
+  c.app.gateway({gateway:{status:'running',access_code:'HU1-ABCD1234'}});assert.equal(c.$('enrollLocal').disabled,false);
+  c.$('enrollLocal').listeners.click();assert.equal(outgoing.length,1);assert.equal(c.$('enrollLocal').disabled,true);
+  assert.match(html,/id="cliPathState"[^>]*role="status"/);assert.doesNotMatch(html,/id="managePasskey"/);assert.match(html,/id="passkeyLogin" hidden/);
+  c.setRequest(async()=>({devices:[{id:'d1',status:'active',last_ip:'192.0.2.1'}]}));await c.app.loadDevices();assert.doesNotMatch(c.$('deviceList').textContent,/192.0.2.1|IP 地址/);
+});
+test('desktop bootstrap uses native authenticator, web does not post desktop admission', async()=>{
+  const c=consoleApp();const paths=[];let invoked=0;
+  c.setHost(async()=>{invoked++});c.setCSRF(async()=>{});
+  c.setRequest(async path=>{paths.push(path);if(path==='/auth/bootstrap')return {required:false,passkey_enabled:false};throw Object.assign(new Error('fixture'),{status:401})});
+  await c.app.startConsole();assert.equal(invoked,1);assert.deepEqual(paths,['/auth/bootstrap','/session']);assert.equal(c.$('passkeyLogin').hidden,true);
 });
 
 test('provider credential inputs stay password-only and clear before writes without response echo', async () => {

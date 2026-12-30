@@ -3,6 +3,7 @@ package resource
 
 import (
 	"bytes"
+	"github.com/bloodarea/hufu/internal/privatefile"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -51,6 +52,9 @@ func TestPyPIUploadMultipartProjectBoundary(t *testing.T) {
 					t.Fatalf("valid body refused: project=%q err=%v", project, err)
 				}
 				defer func() { _ = f.Close(); _ = os.Remove(f.Name()) }()
+				if err := privatefile.Verify(f.Name()); err != nil {
+					t.Fatal(err)
+				}
 				data, err := io.ReadAll(f)
 				if err != nil || !bytes.Equal(data, b.Bytes()) {
 					t.Fatal("original multipart body lost")
@@ -59,5 +63,20 @@ func TestPyPIUploadMultipartProjectBoundary(t *testing.T) {
 				t.Fatal("invalid body accepted")
 			}
 		})
+	}
+}
+
+func TestPyPIUploadReadFailureRemovesPrivateSpool(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TEMP", dir)
+	t.Setenv("TMP", dir)
+	t.Setenv("TMPDIR", dir)
+	_, file, err := PyPIUploadBody(http.Header{"Content-Type": {"multipart/form-data; boundary=fixture"}}, bytes.NewReader([]byte("truncated")), 64)
+	if err == nil || file != nil {
+		t.Fatal("incomplete upload accepted")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("temporary upload not removed: %v", err)
 	}
 }

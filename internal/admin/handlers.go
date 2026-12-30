@@ -24,6 +24,8 @@ type Security struct {
 	// password login is off. It is set only by the native desktop host; the HTTPS
 	// --web listener never sets it, so a remote visitor cannot inherit it.
 	DesktopPasswordless bool
+	// DesktopGrant is issued only through the native in-process host.
+	DesktopGrant *DesktopGrant
 	// PasswordLogin is the authority for the opt-in switch and the sealed copy.
 	// Nil means the deployment has no password-login support and every request
 	// touching it fails closed.
