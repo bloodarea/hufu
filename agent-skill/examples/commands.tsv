@@ -1,5 +1,16 @@
-trust add|--data-dir|CLIENT_DIR|--server|TUNNEL|trust|add|--server|TUNNEL|--pin|TUNNEL_PIN|--json
+connect|--data-dir|CLIENT_DIR|connect|ACCESS_CODE|--json
+trust add|--data-dir|CLIENT_DIR|trust|add|--server|TUNNEL|--pin|TUNNEL_PIN|--json
 bind|--data-dir|CLIENT_DIR|--server|TUNNEL|bind|--json
 status|--data-dir|CLIENT_DIR|--server|TUNNEL|status|--connect|--json
-exec npm|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|cli-npm|--scope|@ctldisp|--|npm|view|@ctldisp/pkg|version|--fetch-retries=0|--fetch-timeout=10000|--cache|NPM_CACHE
+exec npm|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|cli-npm|--scope|@ctldisp|--|npm|view|@ctldisp/pkg|version|--fetch-retries=0|--cache|NPM_CACHE
 exec git|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|cli-git|--upstream|https://hufu-e2e.invalid/|--|git|ls-remote|https://hufu-e2e.invalid/acme/demo.git
+exec pip|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|fixture-pypi|--|pip|download|--no-deps|fixture-package
+exec cargo|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|fixture-cargo|--|cargo|fetch|--locked
+exec push|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|cli-git|--upstream|https://hufu-e2e.invalid/|--allow-push|--|git|push|https://hufu-e2e.invalid/acme/demo.git|refs/heads/fixture
+exec publish|--data-dir|CLIENT_DIR|--server|TUNNEL|exec|--provider|fixture-pypi|--allow-publish|--|twine|upload|fixture.whl
+serve|--data-dir|CLIENT_DIR|--server|TUNNEL|serve|--provider|fixture-oci|--driver|oci|--json
+model download|--data-dir|CLIENT_DIR|--server|TUNNEL|model|download|--provider|fixture-model|--driver|huggingface|--repo|fixture/repo|--file|config.json|--out|NEW_OUTPUT
+lease exec|--data-dir|CLIENT_DIR|--server|TUNNEL|lease|exec|--provider|fixture-lease|--|psql|-h|example.invalid|-d|fixture
+lease issue|--data-dir|CLIENT_DIR|--server|TUNNEL|lease|issue|--provider|fixture-lease|--out|NEW_OUTPUT|--json
+lease revoke|--data-dir|CLIENT_DIR|--server|TUNNEL|lease|revoke|--provider|fixture-lease|--credential|fixture-id
+git-helper|--data-dir|CLIENT_DIR|--server|TUNNEL|git-helper|--allow-push|store

@@ -1,36 +1,25 @@
-# Hufu Agent Skill — v0.1.0
+# Hufu Agent Skill — v0.1.0 CLI compatibility
 
-Copy this entire directory as the distributable Skill package. Start with [SKILL.md](SKILL.md); no source checkout, internal document, or source import is needed to use it. An independently obtained matching `hufu` executable, existing Hufu deployment, approved device/resource policies, and operator-verified tunnel pin are external prerequisites, not supplied credentials.
+Install the complete consumer package under your Agent's skill directory, with [SKILL.md](SKILL.md) as its entry point. Obtain the matching Hufu executable separately from the operator or trusted distribution. In a Windows bundle keep hufu.exe beside its runtime folder. No source checkout or operator secrets are required by the Skill itself.
+
+The intended outcome: a first-time Agent can enroll safely, use a previously enrolled device, select a managed provider/action, execute supported native tools, and stop on authorization or routing failure. Every managed resource must use Hufu authorization, never an alternate direct path. The Skill is not an OS sandbox.
 
 | File | Purpose |
 | --- | --- |
-| [SKILL.md](SKILL.md) | Agent entrypoint and safe decision sequence. |
-| [commands.md](commands.md) | All seven root commands, descendants, positional forms, and every flag. |
-| [json-output.md](json-output.md) | Exact success-output fields and limitations. |
-| [safety.md](safety.md) | Credential, capability, approval, and dual-SPKI boundaries. |
-| [cli-contract.tsv](cli-contract.tsv) | Frozen machine-readable CLI declaration; `|`-delimited despite the conventional `.tsv` suffix. |
-| [examples/workflow.md](examples/workflow.md) | Successful receipt-derived command forms and prerequisite handling. |
-| [examples/commands.tsv](examples/commands.tsv) | Five portable argv templates; `|`-delimited. |
-| [examples/help-check.sh](examples/help-check.sh) | Standalone help-only template assembly check. |
-| [tests/verify.sh](tests/verify.sh) | Maintainer acceptance tests against an explicitly supplied CLI and verifier. |
-| [evidence/verification.md](evidence/verification.md) | Measurements, provenance, and exact rerun instructions. |
-| [olds/README.planned.md](olds/README.planned.md) | Archived original planning stub; not operational guidance. |
+| [SKILL.md](SKILL.md) | Mandatory fail-closed decision sequence and route selection |
+| [commands.md](commands.md) | Actual CLI command surface, flags, driver semantics and limitations |
+| [json-output.md](json-output.md) | JSON schemas, exit semantics and safe parsing |
+| [safety.md](safety.md) | No bypass and credential handling requirements |
+| [examples/workflow.md](examples/workflow.md) | POSIX/PowerShell onboarding, read/write, OCI/model/lease and error handling |
+| [cli-contract.tsv](cli-contract.tsv) | Pipe-delimited measured command and flag manifest |
+| [examples/commands.tsv](examples/commands.tsv) | Help-only argv templates |
+| [examples/help-check.sh](examples/help-check.sh) | Detached help check (POSIX sh) |
+| [evidence/verification.md](evidence/verification.md) | Test scope and verified limits |
 
-## Consumer syntax check
-
-Requires POSIX `sh`, standard text utilities, and the Hufu binary. It does not contact a server:
+Consumer syntax check (no network or enrollment):
 
 ```sh
 sh /path/to/agent-skill/examples/help-check.sh /absolute/path/to/hufu
 ```
 
-## Maintainer consistency check
-
-From the source checkout, `sh scripts/verify-agent-skill.sh` builds the real CLI and checks every help node recursively. No Node/Python package or service is required. `HUFU_BIN` can select an already-built executable; `HUFU_SKILL_DIR` can select a detached copy. The checker compares the frozen contract with real command names, usage, local/inherited flags, types, short aliases, and version; any difference is printed with nonzero exit. Root `--help`/`--version` are utility flags; the four persistent configuration flags are listed separately in the receipt.
-
-```sh
-HUFU_BIN=/tmp/hufu.exe sh scripts/verify-agent-skill.sh
-sh agent-skill/tests/verify.sh /tmp/hufu.exe "$PWD/scripts/verify-agent-skill.sh"
-```
-
-`--print-surface` on the verifier prints a measured candidate contract for **manual review**. It does not update this package and is not a verification pass. Update the Skill only after the CLI is frozen, and keep its version equal to `hufu --version`.
+Source maintainers: run `sh scripts/verify-agent-skill.sh` (HUFU_BIN can select an installed executable) and `sh agent-skill/tests/verify.sh /absolute/hufu /absolute/scripts/verify-agent-skill.sh`. The verifier recursively measures command names/usage, local and global flags/types/aliases and version. `--print-surface` emits a candidate only, not a PASS. Archive old guidance, keep contract/current executable synchronized, and never replace a published release archive under the same version.

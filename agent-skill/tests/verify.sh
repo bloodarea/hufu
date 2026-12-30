@@ -14,6 +14,22 @@ printf 'COPY standalone package: %s\n' "$copy"
 (cd "$work" && sh agent-skill/examples/help-check.sh "$bin")
 HUFU_BIN="$bin" HUFU_SKILL_DIR="$copy" sh "$verifier"
 printf 'PASS copied package: zero surface differences\n'
+# The executable checks cannot prove Agent instructions; guard examples against
+# becoming an accidental direct fallback. Production authorization is tested
+# separately with isolated CLI/runtime tests.
+grep -Fq 'Fail closed.' "$copy/SKILL.md"
+grep -Fq 'Never bypass Hufu' "$copy/SKILL.md"
+grep -Fq 'Hufu-managed resources MUST use Hufu authorization' "$copy/safety.md"
+awk '
+  /^```/ { fenced=!fenced; next }
+  fenced && /^[ 	]*(git|npm|pip|twine|cargo|curl|wget|ssh|gh|hf)[ 	]/ { bad=1 }
+  fenced && /--public-direct|--insecure|--no-verify/ { bad=1 }
+  fenced && /-- git push/ && !/--allow-push/ { bad=1 }
+  fenced && /-- (npm publish|twine upload|cargo publish)/ && !/--allow-publish/ { bad=1 }
+  END { exit bad }
+' "$copy/examples/workflow.md"
+printf 'PASS fail-closed routing examples: no direct managed commands or mutation without write-intent flag\n'
+
 for mutation in missing-command missing-flag extra-flag flag-type flag-alias usage contract-version skill-version; do
     cp "$package/cli-contract.tsv" "$copy/cli-contract.tsv"
     cp "$package/SKILL.md" "$copy/SKILL.md"
@@ -51,4 +67,4 @@ printf 'OBSERVED trust JSON: '
 awk '{print}' "$work/trust.json"
 printf 'OBSERVED status JSON (non-connecting):\n'
 awk '{print}' "$work/status.json"
-printf 'PASS acceptance: standalone 5 templates + surface positive + 8 negative mutations + local JSON/no-op probes\n'
+printf 'PASS acceptance: standalone expanded templates + surface positive + 8 negative mutations + local JSON/no-op probes\n'

@@ -33,6 +33,8 @@ while IFS= read -r line || [ -n "$line" ]; do
             TUNNEL) token=$tunnel;;
             TUNNEL_PIN) token=$pin;;
             NPM_CACHE) token=$cache;;
+            ACCESS_CODE) token=HU1-HELP-ONLY;;
+            NEW_OUTPUT) token=help-only-new-output;;
         esac
         set -- "$@" "$token"
         remaining=$((remaining - 1))
@@ -62,7 +64,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     fi
     help=$(printf '%s\n' "$help" | tr -d '\r')
     case "$label" in
-        'exec npm'|'exec git') expected='  hufu exec ';;
+        'exec '*) expected='  hufu exec ';;
         *) expected="  hufu $label ";;
     esac
     printf '%s\n' "$help" | awk -v expected="$expected" '

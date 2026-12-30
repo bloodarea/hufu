@@ -31,7 +31,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  skill-contract:
+    name: verify Agent Skill against real CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify current client contract and detached examples
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -eu
+          bin="$(mktemp -d)/hufu"
+          go build -tags purego -o "$bin" ./cmd/hufu
+          HUFU_BIN="$bin" sh scripts/verify-agent-skill.sh
+          sh agent-skill/tests/verify.sh "$bin" "$PWD/scripts/verify-agent-skill.sh"
+
   build:
+    needs: skill-contract
     name: build ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -111,6 +136,7 @@ jobs:
           retention-days: 14
 
   skill:
+    needs: skill-contract
     name: package agent-skill
     runs-on: ubuntu-latest
     timeout-minutes: 15

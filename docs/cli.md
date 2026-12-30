@@ -81,18 +81,18 @@ hufu --server <host:port> status --connect --json
 ## 子进程代理：exec
 
 ```text
-hufu exec [options] -- <npm|git> [args...]
+hufu exec [options] -- <npm|git|pip|twine|cargo|registry-http> [args...]
 ```
 
-所有 Hufu 参数放在 `--` 前；之后全部交给子进程。仅支持 npm/Git 可执行文件及其 `.exe`、`.cmd`、`.bat` 名称。
+所有 Hufu 参数放在 `--` 前；之后全部交给子进程。支持 npm、Git、pip、twine、cargo、registry-http，以及 mvn、dotnet、gem、composer、mix（后五类需要项目显式引用桥接变量）；接受其 `.exe`、`.cmd`、`.bat` 名称。
 
 | 参数 | 用途 |
 | --- | --- |
 | `--provider <id>` | 必需，已有受管 Provider 的标识；可用 `HUFU_PROVIDER`。 |
 | `--scope <@scope>` | npm 必需；可用 `HUFU_NPM_SCOPE`。 |
 | `--upstream <https-base-url>` | Git 必需；可用 `HUFU_GIT_UPSTREAM`。URL 不得包含用户信息、查询或片段。 |
-| `--allow-publish` | 显式开启本地 npm publish 转发；仍需服务端策略许可。 |
-| `--allow-push` | 显式开启本地 Git push 转发；仍需服务端策略许可。 |
+| `--allow-publish` | 显式开启 npm、PyPI、Cargo 发布转发；仍需服务端策略许可。 |
+| `--allow-push` | 显式开启 Git/OCI 等受支持写入转发；仍需服务端策略许可。 |
 
 示例（Provider、scope、仓库和权限都须由管理员事先配置）：
 
@@ -107,7 +107,7 @@ hufu --server <host:port> exec --provider <git-provider-id> --upstream https://g
 ```text
 hufu --server <host:port> exec --provider <pypi-provider-id> -- pip index versions requests
 hufu --server <host:port> exec --provider <cargo-provider-id> -- cargo search serde
-hufu --server <host:port> exec --provider <oci-provider-id> -- <OCI 客户端> --registry <本地地址>
+hufu --server <host:port> serve --provider <oci-provider-id> --driver oci --json
 ```
 
 其余 registry 生态按同一入口，`exec` 的子进程名决定 driver：
@@ -147,7 +147,7 @@ hufu model download --public-direct --driver modelscope --repo google-bert/bert-
 
 默认使用经过设备授权和审计的虎符代理，上游令牌仅由服务端持有。仓库和文件路径必填；默认分支分别为 Hugging Face 的 `main` 和 ModelScope 的 `master`，可用 `--revision` 覆盖。输出文件从不覆盖，传输失败会清理未完成的文件。
 
-`--public-direct` 只读取无需登录的公有文件，不使用虎符设备身份或服务端带宽，也不会生成虎符服务端审计记录；不可与 `--provider` 同用，不自动回退代理。私有、受限模型仍须使用经过授权的代理，不下发仓库令牌、会话或签名下载链接。
+`--public-direct` 是独立的匿名公有文件模式，不使用虎符设备身份或服务端带宽，也不会生成虎符服务端审计记录；不可与 `--provider` 同用，不自动回退代理。任何虎符受管资源或 Agent 受管任务均不得使用它，包括鉴权失败后的重试。私有、受限模型仍须使用经过授权的代理，不下发仓库令牌、会话或签名下载链接。
 
 实机验收私有模型时，选择无匿名访问权限的测试仓库、固定到不可变提交，并从独立可信来源取文件字节数和 SHA-256。执行：
 
@@ -173,7 +173,7 @@ hufu --server <host:port> lease exec --provider <vaultdyn-id> -- psql -h db.exam
 
 `--out` 指向的文件由工具创建为**仅当前用户可读**并当场校验权限（Windows 上通过
 保护 DACL，而不是被忽略的 POSIX 模式位）。文件已存在时拒绝写入，避免覆盖另一个进程
-正在使用的凭据。加 `--json` 输出纯 JSON。
+正在使用的凭据。加 `--json` 仅改变指定凭据文件的 JSON 格式，标准输出仍是路径、到期时间和 ID 等非秘密元数据。
 
 `lease issue` 只打印目标路径与到期时间。若 Vault 未返回 `lease_id`，服务端会**拒绝
 签发**而不是下发一个收不回的凭据；这条限制来自 `active_credentials` 的约束，不是可
@@ -182,10 +182,10 @@ hufu --server <host:port> lease exec --provider <vaultdyn-id> -- psql -h db.exam
 ## GitHub App 短票：git-helper
 
 ```text
-hufu git-helper <get|store|erase>
+hufu git-helper [--allow-push] <get|store|erase>
 ```
 
-这是供 Git credential helper 协议调用的入口，恰好接收一个动作；没有 `--json`。Git 通过 stdin 提供 `protocol=https`、`host`、`path`，以空行结束。获得授权的 `get` 返回 `username=x-access-token` 与短期密码字段；让输出直接流向 Git，不打印、捕获、记录或持久化短票。
+这是供 Git credential helper 协议调用的入口，恰好接收一个动作；没有 `--json`。`--allow-push` 只可用于明确授权的写操作，仍需服务端 `git:push` 许可。Git 通过 stdin 提供 `protocol=https`、`host`、`path`，以空行结束。获得授权的 `get` 返回 `username=x-access-token` 与短期密码字段；让输出直接流向 Git，不打印、捕获、记录或持久化短票。
 
 `store`、`erase` 是 no-op，不落盘、不连接服务端、不转交其它 helper。操作上限 30 秒，通用连接/控制超时默认仍为 15 秒。GitHub App 长效私钥只保留在服务端；签发的单仓库短票有期限并支持主动撤销。helper 的具体安装遵循运营者批准的 Git 配置。
 
@@ -193,7 +193,7 @@ hufu git-helper <get|store|erase>
 
 `hufu completion bash|fish|powershell|zsh` 生成对应 shell 的补全脚本；四者支持布尔参数 `--no-descriptions`，不输出 JSON。检查脚本后再决定是否加载，不要自动修改 shell profile。
 
-使用 `hufu <command> --help` 或 `hufu help <command>` 查看某个节点，例如 `hufu trust add --help`。只有 `trust add`、`bind`、`status` 提供本地 `--json` 参数；不要把它推广到所有子命令。
+使用 `hufu <command> --help` 或 `hufu help <command>` 查看某个节点，例如 `hufu trust add --help`。`connect`、`trust add`、`bind`、`status`、`serve`、`lease issue` 提供 `--json`，最后一个写入私有输出文件而不是标准输出；其他命令不可假设支持包装层 JSON。
 
 ## 策略拒绝的诊断
 
@@ -207,3 +207,5 @@ hufu git-helper <get|store|erase>
 | 上游真的失败 | `502` | 网络或上游问题，不是权限问题 |
 
 这条区分很重要：以前越权写入会显示成 `502 Bad Gateway`，操作者会误以为 npm 官方故障。现在 `npm` 会打印 `403 Forbidden`，并在同一行给出原因码。
+
+**受管资源禁止绕过鉴权。** Agent 使用虎符资源时，必须经过已授权的虎符代理、限定仓库的官方短票 helper 或受控租约；任何拒绝、路由异常或未授权状态均停手，不得换用直连、其他凭据、公共镜像、匿名模式、缓存或关闭校验。Skill 不是主机网络沙箱；如需防恶意进程绕开网关，还需平台侧网络和工具强制管控。

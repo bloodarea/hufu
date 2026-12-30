@@ -2,8 +2,10 @@ command|completion|bash
 command|completion|fish
 command|completion|powershell
 command|completion|zsh
+command|lease|exec
 command|lease|issue
 command|lease|revoke
+command|model|download
 command|root|bind
 command|root|completion
 command|root|connect
@@ -11,6 +13,7 @@ command|root|exec
 command|root|git-helper
 command|root|help
 command|root|lease
+command|root|model
 command|root|serve
 command|root|status
 command|root|trust
@@ -88,6 +91,7 @@ flag|git-helper|global|--identity-passphrase-file|string|-
 flag|git-helper|global|--server|string|-
 flag|git-helper|global|--spki-pin-only|bool|-
 flag|git-helper|global|--timeout|duration|-
+flag|git-helper|local|--allow-push|bool|-
 flag|git-helper|local|--help|bool|-h
 flag|help|global|--data-dir|string|-
 flag|help|global|--identity-file|string|-
@@ -96,6 +100,14 @@ flag|help|global|--server|string|-
 flag|help|global|--spki-pin-only|bool|-
 flag|help|global|--timeout|duration|-
 flag|help|local|--help|bool|-h
+flag|lease exec|global|--data-dir|string|-
+flag|lease exec|global|--identity-file|string|-
+flag|lease exec|global|--identity-passphrase-file|string|-
+flag|lease exec|global|--server|string|-
+flag|lease exec|global|--spki-pin-only|bool|-
+flag|lease exec|global|--timeout|duration|-
+flag|lease exec|local|--help|bool|-h
+flag|lease exec|local|--provider|string|-
 flag|lease issue|global|--data-dir|string|-
 flag|lease issue|global|--identity-file|string|-
 flag|lease issue|global|--identity-passphrase-file|string|-
@@ -122,6 +134,29 @@ flag|lease|global|--server|string|-
 flag|lease|global|--spki-pin-only|bool|-
 flag|lease|global|--timeout|duration|-
 flag|lease|local|--help|bool|-h
+flag|model download|global|--data-dir|string|-
+flag|model download|global|--identity-file|string|-
+flag|model download|global|--identity-passphrase-file|string|-
+flag|model download|global|--server|string|-
+flag|model download|global|--spki-pin-only|bool|-
+flag|model download|global|--timeout|duration|-
+flag|model download|local|--driver|string|-
+flag|model download|local|--file|string|-
+flag|model download|local|--help|bool|-h
+flag|model download|local|--out|string|-
+flag|model download|local|--provider|string|-
+flag|model download|local|--public-direct|bool|-
+flag|model download|local|--repo|string|-
+flag|model download|local|--revision|string|-
+flag|model download|local|--sha256|string|-
+flag|model download|local|--size|int|-
+flag|model|global|--data-dir|string|-
+flag|model|global|--identity-file|string|-
+flag|model|global|--identity-passphrase-file|string|-
+flag|model|global|--server|string|-
+flag|model|global|--spki-pin-only|bool|-
+flag|model|global|--timeout|duration|-
+flag|model|local|--help|bool|-h
 flag|root|local|--data-dir|string|-
 flag|root|local|--help|bool|-h
 flag|root|local|--identity-file|string|-
@@ -175,12 +210,15 @@ usage|completion powershell|hufu completion powershell [flags]
 usage|completion zsh|hufu completion zsh [flags]
 usage|completion|hufu completion [command]
 usage|connect|hufu connect <access-code> [flags]
-usage|exec|hufu exec [options] -- <npm|git|pip|cargo|registry-http> [args...] [flags]
+usage|exec|hufu exec [options] -- <npm|git|pip|twine|cargo|registry-http> [args...] [flags]
 usage|git-helper|hufu git-helper <get|store|erase> [flags]
 usage|help|hufu help [command] [flags]
+usage|lease exec|hufu lease exec --provider <id> -- command [args...] [flags]
 usage|lease issue|hufu lease issue --provider <id> --out <file> [flags]
 usage|lease revoke|hufu lease revoke --provider <id> --credential <id> [flags]
 usage|lease|hufu lease [flags]
+usage|model download|hufu model download [flags]
+usage|model|hufu model [command]
 usage|root|hufu [command]
 usage|serve|hufu serve --provider <id> [--driver npm|pypi|cargo|oci] [flags]
 usage|status|hufu status [flags]
