@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f4f6">
+  <title>虎符 · 管理控制台</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/hufu-mark.svg">
+  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="/assets/plain-settings.css">
+  <link rel="stylesheet" href="/assets/select-motion.css">
+  <link rel="stylesheet" href="/assets/home-motion.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body class="web side-nav" data-console-state="checking">
+  <header class="top" style="--wails-draggable:drag">
+    <button class="icon side-toggle" id="sideToggle" type="button" aria-label="切换侧栏" aria-expanded="true" aria-controls="side" style="--wails-draggable:no-drag">☰</button>
+    <a class="brand" href="#overview" aria-label="虎符控制台首页" style="--wails-draggable:no-drag">
+      <img class="brand-mark" src="/assets/hufu-mark.svg" alt=""><span>虎符</span><span class="brand-en">安全工作台</span>
+    </a>
+    <nav class="seg" id="topNav" aria-label="主导航" style="--wails-draggable:no-drag">
+      <span class="thumb" aria-hidden="true"></span>
+      <button type="button" data-view="overview" class="on" aria-current="page">首页</button>
+      <button type="button" data-view="devices">设备</button>
+      <button type="button" data-view="providers">平台</button>
+      <button type="button" data-view="audit">记录</button>
+      <button type="button" data-view="settings">设置</button>
+    </nav>
+    <div class="top-actions" style="--wails-draggable:no-drag">
+      <span class="api-status" id="apiStatus"><i class="led" aria-hidden="true"></i><span>连接中</span></span>
+      <button class="button subtle quick-emergency" id="emergencyQuick" type="button">紧急暂停</button>
+      <button class="icon" id="themeQuick" type="button" aria-label="切换主题" title="切换主题"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
+      <button class="icon" id="logoutButton" type="button" hidden>退出</button>
+      <div class="wincap" id="wincap" aria-label="窗口控制">
+        <button type="button" data-window-action="minimise" aria-label="最小化" title="最小化">&#xE921;</button>
+        <button type="button" data-window-action="maximise" aria-label="最大化" title="最大化">&#xE922;</button>
+        <button type="button" data-window-action="close" aria-label="关闭" title="关闭">&#xE8BB;</button>
+      </div>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="side" aria-label="侧边导航">
+    <div class="side-top"><span class="side-overline">虎符工作台</span></div>
+    <nav class="side-scroll" id="sideNav" aria-label="工作台导航">
+      <button type="button" data-view="overview" aria-label="首页" title="首页" class="on" aria-current="page"><span class="nav-ic" aria-hidden="true">⌂</span><span>首页</span><span class="nav-count" id="sidePending" hidden>0</span></button>
+      <button type="button" data-view="devices" aria-label="设备" title="设备"><span class="nav-ic">▤</span><span>设备</span></button>
+      <button type="button" data-view="providers" aria-label="平台" title="平台"><span class="nav-ic" aria-hidden="true">◇</span><span>平台</span></button>
+      <button type="button" data-view="audit" aria-label="访问记录" title="访问记录"><span class="nav-ic">≋</span><span>访问记录</span></button>
+    </nav>
+    <div class="side-foot">
+      <button type="button" class="side-gw" id="sideGateway" aria-label="查看设备连接状态" title="查看设备连接状态"><i class="led" aria-hidden="true"></i><span>连接服务</span><span class="grow"></span><b id="sideGatewayState">—</b></button>
+      <button type="button" data-view="settings" aria-label="设置" title="设置" class="side-settings"><span class="nav-ic">⚙</span><span>设置</span></button>
+      <div class="side-meta"><img class="brand-mark small" src="/assets/hufu-mark.svg" alt=""><span>虎符</span><span class="grow"></span><span class="version" id="sideVersion">—</span></div>
+    </div>
+  </aside>
+
+  <nav class="mobile-tabs" id="mobileTabs" aria-label="移动端主导航">
+    <button type="button" data-view="overview" class="on" aria-current="page"><span aria-hidden="true">⌂</span><small>首页</small></button>
+    <button type="button" data-view="devices"><span aria-hidden="true">▤</span><small>设备</small></button>
+    <button type="button" data-view="providers"><span aria-hidden="true">◇</span><small>平台</small></button>
+    <button type="button" data-view="audit"><span aria-hidden="true">≋</span><small>记录</small></button>
+    <button type="button" data-view="settings"><span aria-hidden="true">⚙</span><small>设置</small></button>
+  </nav>
+
+  <div class="global-banner" id="killBanner" role="alert" hidden><span class="status-x" aria-hidden="true">!</span><strong>所有设备访问已暂停</strong><span>设备不能继续使用受管平台，管理台仍可使用。</span></div>
+  <div class="toast-slot">
+    <div id="toastStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div class="toast" id="toast" aria-hidden="true" hidden></div>
+  </div>
+  <main class="app-main" id="appMain" inert>
+    <section class="view fade-surface page-slide" id="view-overview" data-page="overview" aria-labelledby="overviewTitle">
+      <header class="view-head"><div><h1 id="overviewTitle">首页</h1><p class="view-subtitle home-subtitle">从这里连接设备、管理平台访问。</p></div><span class="sr-only" id="overviewUpdated">—</span></header>
+      <section class="quick-start" id="quickStart" aria-labelledby="quickStartTitle">
+        <div class="quick-head" role="status"><p class="eyebrow" id="homeStatus">正在检查</p><h2 id="quickStartTitle">请稍等</h2><p id="quickStartHint">正在读取设备和访问状态。</p></div>
+        <button type="button" class="button primary fade-surface" id="homePrimary" hidden></button>
+      </section>
+      <button type="button" class="platform-entry" id="homeConnectPlatform" aria-label="连接平台"><span class="platform-entry-icon" aria-hidden="true">＋</span><span><strong>连接平台</strong><small>添加 GitHub、npm、Docker 等受管平台</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+      <details class="home-details fade-disclosure" id="homeDetails">
+        <summary>连接详情与最近记录</summary>
+        <div class="home-detail-content">
+      <!-- The gateway card follows Magpie's shape: one compact row in a list
+           (mark, name + state, actions), with the addresses it answers on as a
+           labelled grid underneath. It is one row, not a two-column panel, so
+           the card never grows taller than the things it links to. -->
+      <section class="gwcard list" aria-labelledby="gatewayTitle">
+        <div class="gw row">
+          <span class="gw-mark" id="gatewayMark" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="16" height="16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="5" rx="1.5"/><rect x="3" y="11" width="14" height="5" rx="1.5"/></g><circle class="led" cx="6.2" cy="6.5" r="1.1"/><circle class="led" cx="6.2" cy="13.5" r="1.1"/></svg>
+          </span>
+          <div class="who">
+            <div class="name"><h2 id="gatewayTitle">设备连接服务</h2><span class="state" id="gatewayStatus">正在检查运行状态…</span></div>
+            <div class="sub">管理入口 <code id="adminOrigin" class="copyable">—</code></div>
+          </div>
+          <span class="gw-acts">
+            <button type="button" class="button subtle" id="enrollLocal" disabled>本机接入</button>
+            <button type="button" class="button subtle" id="chooseCli" disabled>选择 CLI 路径</button>
+          </span>
+        </div>
+
+        <!-- Addresses: a label column as wide as the longest, then the value and
+             its copy button. Magpie calls this the gateway URL list. -->
+        <details class="gateway-details fade-disclosure" id="connectionDetails">
+          <summary id="connectionSummary">首次连接 CLI</summary>
+          <div class="connection-steps">
+            <p class="connection-help"><strong>第 1 步：在要接入的设备上运行连接命令</strong><br>命令已带上以 HU1- 开头的设备接入码。复制整条，不用再填其他码。</p>
+            <div class="connection-command pairing-sensitive"><code id="accessCommand">—</code><button type="button" class="button subtle" id="copyAccessCommand" disabled>复制连接命令</button></div>
+            <p class="connection-help"><strong>第 2 步：到「设备」确认</strong><br>确认时，填入刚才那台设备的终端显示的 8 位设备审批码。</p>
+          </div>
+          <details class="connection-advanced fade-disclosure" id="connectionAdvanced">
+            <summary>单独复制接入码、扫码或查看连接详情</summary>
+            <div class="gw-urls">
+              <div class="gw-url pairing-sensitive">
+                <span class="gw-url-label">设备接入码（CLI 用）</span>
+                <span class="gw-url-val"><code id="accessCode">未提供</code><button type="button" class="text copy-button" id="copyAccessCode" disabled>复制接入码</button><button type="button" class="text copy-button" id="qrToggle" aria-controls="accessQrRow" aria-expanded="false" disabled>显示二维码</button></span>
+              </div>
+              <div class="gw-url fade-surface pairing-sensitive" id="accessQrRow" hidden>
+                <span class="gw-url-label">扫码接入</span>
+                <span class="gw-url-val"><img id="accessQr" class="access-qr" alt="Hufu 接入码二维码" width="132" height="132"></span>
+              </div>
+              <div class="gw-url">
+                <span class="gw-url-label">业务隧道</span>
+                <span class="gw-url-val"><code id="gatewayPort">127.0.0.1:9443</code><span class="gw-url-led"><i class="led" id="gatewayLed" aria-hidden="true"></i>运行中</span></span>
+              </div>
+              <div class="gw-url">
+                <span class="gw-url-label">客户端信任指纹（hufu trust add 用）</span>
+                <span class="gw-url-val"><code id="spkiFingerprint" class="fingerprint">未提供</code><button type="button" class="text copy-button" id="copyTrust" disabled>复制命令</button></span>
+              </div>
+              <div class="gw-url">
+                <span class="gw-url-label">管理入口证书指纹（浏览器）</span>
+                <span class="gw-url-val"><code id="adminSpkiFingerprint" class="fingerprint">未提供</code><button type="button" class="text copy-button" id="copyAdminSpki" disabled>复制</button></span>
+              </div>
+              <div class="gw-url fade-surface" id="accessSnippet" hidden>
+                <span class="gw-url-label">信任命令</span>
+                <span class="gw-url-val"><code id="trustCommand" class="copyable"></code></span>
+              </div>
+            </div>
+          </details>
+          <div class="enroll-result fade-surface" id="enrollResult" hidden>
+            <span id="enrollStatus"></span>
+            <span id="enrollApproval" class="approval-hint pairing-sensitive" hidden>8 位设备审批码 <code id="enrollApprovalCode">—</code>（去「设备」确认这次申请）</span>
+            <span id="cliPathState" hidden></span>
+          </div>
+        </details>
+      </section>
+      <section class="led-strip" id="overviewMetrics" aria-label="网关指标">
+        <div class="blk"><span class="k">已获准连接的设备</span><strong class="v" id="metricDevices">—</strong><span class="sub">不代表当前在线</span></div>
+        <div class="blk"><span class="k">待审批请求</span><strong class="v" id="metricPending">—</strong><span class="sub">需管理员处理</span></div>
+        <div class="blk"><span class="k">临时访问凭据</span><strong class="v" id="metricCredentials">—</strong><span class="sub">有效期内</span></div>
+        <div class="blk"><span class="k">今日放行</span><strong class="v ok" id="metricAllow">—</strong><span class="sub">ALLOW</span></div>
+        <div class="blk"><span class="k">今日拒绝</span><strong class="v bad" id="metricDeny">—</strong><span class="sub">DENY</span></div>
+      </section>
+      <section class="activity-section">
+        <div class="section-head"><div><p class="eyebrow">RECENT ACTIVITY</p><h2>最近的访问</h2></div><button type="button" class="text" data-navigate="audit">查看记录 <span aria-hidden="true">→</span></button></div>
+        <div class="activity list" id="overviewActivity"><p class="empty-state">正在读取安全审计…</p></div>
+      </section>
+        </div>
+      </details>
+      <section class="security-card" aria-labelledby="killTitle">
+        <div class="security-symbol" aria-hidden="true">!</div>
+        <div class="security-copy"><h2 id="killTitle">紧急暂停</h2><p id="killDescription">如果设备丢失或怀疑密码泄露，可以暂停访问。正在进行的访问也会中断；管理台仍可打开。</p></div>
+        <span class="pill" id="killState">状态读取中</span>
+        <button type="button" class="button subtle" id="killToggle" disabled>更改暂停状态</button>
+      </section>
+    </section>
+
+    <section class="view fade-surface page-slide" id="view-devices" data-page="devices" aria-labelledby="devicesTitle" hidden inert>
+      <header class="view-head"><div><p class="eyebrow">连接与访问</p><h1 id="devicesTitle" tabindex="-1">我的设备</h1><p class="view-subtitle">在这里确认新设备、查看已连接的设备，以及设置它们可以访问什么。</p></div><button type="button" class="button subtle" id="refreshDevices">刷新列表</button></header>
+      <section class="provider-discovery fade-surface" id="deviceStartGuide" hidden inert>
+        <div class="who"><b>接入你的第一台设备</b><span>在要接入的设备上运行虎符 CLI 的连接命令，申请就会出现在这里。确认设备后，再单独设置它能访问什么。</span></div>
+        <div class="actions"><button type="button" class="button primary" id="deviceStartLink">查看首次接入方法</button></div>
+      </section>
+      <section class="fade-surface" id="pendingSection" aria-labelledby="pendingTitle" hidden inert>
+        <aside class="provider-discovery" id="pendingCard">
+          <div class="who" role="status" aria-live="polite"><b id="pendingCount"></b><span>只确认你认识的设备。确认后，它仍不能访问文件，直到你为它设置权限。</span></div>
+          <div class="actions"><button type="button" class="text action" id="reviewPending">查看连接申请</button></div>
+        </aside>
+        <div class="row-head"><span class="label" id="pendingTitle">待确认的连接申请</span><span class="note" id="pendingNote"></span></div>
+        <div class="list" id="pendingList" tabindex="-1"></div>
+      </section>
+      <div class="pv-head fade-surface" id="deviceSearchBar" hidden inert><input class="sess-filter" id="deviceSearch" type="search" spellcheck="false" autocomplete="off" placeholder="按设备名称查找" aria-label="搜索设备"></div>
+      <div class="row-head" id="deviceHead"><span class="label">已确认的设备</span><span class="note" id="deviceCount"></span></div>
+      <div class="list" id="deviceList"><p class="empty-state">正在读取设备列表…</p></div>
+      <p class="support-note" id="deviceRouteNote" hidden>当前后端尚未启用此状态操作路由。</p>
+    </section>
+
+    <section class="view fade-surface page-slide" id="view-providers" data-page="providers" aria-labelledby="providersTitle" hidden inert>
+      <header class="view-head"><div><h1 id="providersTitle">平台与权限</h1><p class="view-subtitle">先添加你常用的平台，再决定哪些设备可以访问。</p></div></header>
+      <div class="warm-tabs inner-tabs" id="permissionTabs" role="tablist" aria-label="平台与权限"><button type="button" role="tab" id="providersTab" aria-selected="true" aria-controls="providersPanel" data-inner="providers">连接平台</button><button type="button" role="tab" id="policiesTab" aria-selected="false" aria-controls="policiesPanel" data-inner="policies">设备权限</button></div>
+      <div class="fade-panel-stack">
+      <section class="inner-panel fade-surface page-slide" id="providersPanel" role="tabpanel" aria-labelledby="providersTab">
+        <aside class="platform-next fade-surface" id="providerNextStep" aria-labelledby="providerNextTitle" hidden inert>
+          <div><p class="eyebrow">首次接入 · 3 / 3</p><h2 id="providerNextTitle" tabindex="-1"></h2><p id="providerNextHint"></p><p id="providerNextResult" role="status"></p><details class="platform-notes fade-disclosure"><summary>怎样确认设备真的能访问？</summary><ol id="providerNextInstructions"></ol></details></div>
+          <button type="button" class="button subtle" id="providerNextCheck">检查平台网络</button>
+          <button type="button" class="button primary" id="providerNextAction"></button>
+          <button type="button" class="text action" id="providerNextDismiss">稍后再说</button>
+        </aside>
+        <section class="platform-picker" aria-labelledby="platformPickerTitle">
+          <div class="platform-picker-head"><h2 id="platformPickerTitle" tabindex="-1">你想连接哪个平台？</h2><button type="button" class="button subtle" id="viewAddedProviders">查看已添加的平台</button></div>
+          <div class="platform-choices">
+            <button class="platform-choice" type="button" data-platform-choice="githubapp"><span class="platform-brand"><img src="/assets/brands/github.svg" alt=""></span><span><strong>GitHub 仓库</strong><small>代码仓库</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+            <button class="platform-choice" type="button" data-platform-choice="npm"><span class="platform-brand"><img src="/assets/brands/npm.svg" alt=""></span><span><strong>npm 软件包</strong><small>下载或发布</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+            <details id="dockerChoices" class="platform-docker fade-disclosure">
+              <summary class="platform-choice"><span class="platform-brand"><img src="/assets/brands/docker.svg" alt=""></span><span><strong>Docker 镜像仓库</strong><small>Docker Hub、GHCR 或自建仓库</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></summary>
+              <div class="platform-docker-options disclosure-actions"><button type="button" class="button subtle" data-platform-choice="docker-hub">Docker Hub</button><button type="button" class="button subtle" data-platform-choice="ghcr">GitHub 容器仓库（GHCR）</button><button type="button" class="button subtle" data-platform-choice="docker-custom">其他镜像仓库</button></div>
+            </details>
+          </div>
+          <section class="platform-secondary" aria-labelledby="platformSecondaryTitle">
+            <h3 id="platformSecondaryTitle">其他常用平台</h3>
+            <div class="platform-choices">
+              <button type="button" class="platform-choice" data-platform-choice="gitlab"><span class="platform-brand"><img src="/assets/brands/gitlab.png" alt=""></span><span><strong>GitLab</strong><small>用访问令牌连接</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+              <button type="button" class="platform-choice" data-platform-choice="gitea"><span class="platform-brand"><img src="/assets/brands/gitea.svg" alt=""></span><span><strong>Gitea</strong><small>用访问令牌连接</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+              <button type="button" class="platform-choice" data-platform-choice="gitee"><span class="platform-brand"><img src="/assets/brands/gitee.ico" alt=""></span><span><strong>Gitee 码云</strong><small>用访问令牌连接</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+              <button type="button" class="platform-choice" data-platform-choice="registry:pypi"><span class="platform-brand"><img src="/assets/brands/pypi.svg" alt=""></span><span><strong>PyPI</strong><small>Python 软件包</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+              <button type="button" class="platform-choice" data-platform-choice="registry:huggingface"><span class="platform-brand"><img src="/assets/brands/model-repository.svg" alt=""></span><span><strong>Hugging Face</strong><small>模型仓库 · 只读</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+              <button type="button" class="platform-choice" data-platform-choice="registry:modelscope"><span class="platform-brand"><img src="/assets/brands/model-repository.svg" alt=""></span><span><strong>ModelScope 魔搭</strong><small>模型仓库 · 只读</small></span><span class="platform-entry-arrow" aria-hidden="true">›</span></button>
+            </div>
+          </section>
+          <button type="button" class="text action" id="addProvider">其他平台</button>
+        </section>
+        <section class="provider-inventory" aria-labelledby="providerInventoryTitle">
+          <div class="provider-inventory-head"><h2 id="providerInventoryTitle" tabindex="-1">已添加的平台</h2><span class="note" id="providerCount"></span></div>
+          <p class="hint">只填写你信任的平台地址。平台的登录凭据保存后不会在这里显示。</p>
+          <label class="provider-search">查找已添加的平台<input class="sess-filter" id="providerSearch" type="search" spellcheck="false" autocomplete="off" placeholder="名称、平台类型或网址"></label>
+          <div class="list" id="providerList"><p class="empty-state">正在读取平台列表…</p></div>
+        </section>
+
+      </section>
+      <section class="inner-panel fade-surface page-slide" id="policiesPanel" role="tabpanel" aria-labelledby="policiesTab" hidden inert>
+        <div class="after-list"><button type="button" class="button primary" id="addPolicy">＋ 添加设备权限</button></div>
+        <details class="fade-disclosure"><summary class="hint">筛选设备权限</summary><div class="pv-head"><label class="policy-filter">设备<select class="sess-filter" id="policyDeviceFilter"><option value="">全部设备</option></select></label><label class="policy-filter">平台<select class="sess-filter" id="policyProviderFilter"><option value="">全部平台</option></select></label></div></details>
+        <div class="row-head"><span class="label">设备可以访问的内容</span><span class="note" id="policyCount"></span></div>
+        <p class="hint">读取和写入要分别允许。没有设置权限的设备不能访问平台内容。</p>
+        <div class="list" id="policyList"><p class="empty-state">正在读取授权规则…</p></div>
+
+      </section>
+      </div>
+    </section>
+
+    <section class="view fade-surface page-slide" id="view-audit" data-page="audit" aria-labelledby="auditTitle" hidden inert>
+      <header class="view-head"><div><h1 id="auditTitle">访问记录</h1><p class="view-subtitle">看看谁访问了什么、有没有成功。访问被拒绝时，这里会显示原因。</p></div></header>
+      <div class="audit-tools">
+      <div class="audit-filters audit-result-filter"><label class="audit-result-field"><span>按结果查看</span><select class="sess-filter" id="auditDecision"><option value="">全部记录</option><option value="ALLOW">已允许</option><option value="DENY">已拒绝</option><option value="ERROR">出错</option></select></label></div>
+      <details class="fade-disclosure call-item audit-advanced"><summary id="auditAdvancedToggle" class="call">按设备、平台或日期查找</summary><form class="audit-filters audit-advanced-form" id="auditFiltersForm"><label class="policy-filter">设备<input class="sess-filter" id="auditDevice" type="search" placeholder="设备 ID" autocomplete="off"></label><label class="policy-filter">访问的平台<input class="sess-filter" id="auditProvider" type="search" placeholder="平台编号" autocomplete="off"></label><label class="policy-filter">从<input class="sess-filter" id="auditFrom" type="datetime-local"></label><label class="policy-filter">到<input class="sess-filter" id="auditTo" type="datetime-local"></label><button type="submit" class="button" id="applyAuditFilters">查找记录</button></form></details>
+      </div>
+      <div class="row-head audit-head"><span class="label">最近的访问</span><span class="live-status" id="sseStatus" role="status">正在连接</span></div>
+      <div class="activity list" id="auditList"><p class="empty-state">正在读取访问记录…</p></div>
+      <details class="fade-disclosure call-item"><summary id="auditExportToggle" class="call">下载记录</summary><div class="call-details audit-download-content"><p class="hint">下载当前显示的记录，最多 200 条。不含密码或令牌。</p><div class="export-actions disclosure-actions"><button type="button" class="button subtle" id="exportAuditCSV">下载表格（CSV）</button><button type="button" class="button subtle" id="exportAuditJSON">下载原始记录（JSON）</button></div></div></details>
+      <details class="fade-disclosure call-item credential-section"><summary id="auditCredentialToggle" class="call">高级：临时访问凭据</summary><div class="row-head"><span class="label">临时凭据状态</span><span class="note" id="credentialCount"></span><button type="button" class="text action row-head-action" id="refreshCredentials">刷新</button></div><div class="list" id="credentialList"><p class="empty-state">正在读取临时凭据状态…</p></div><p class="hint">只显示状态和有效时间，不显示密钥。</p></details>
+    </section>
+
+    <section class="view fade-surface page-slide" id="view-settings" data-page="settings" aria-labelledby="settingsTitle" hidden inert>
+      <div class="row-head set-head"><h1 class="sr-only" id="settingsTitle">系统设置</h1><div class="warm-tabs set-tabs" id="settingsTabs" role="tablist" aria-label="系统设置"><button type="button" role="tab" id="settings-tab-security" aria-controls="settings-security" data-setting="security" aria-selected="true">登录与安全</button><button type="button" role="tab" id="settings-tab-network" aria-controls="settings-network" data-setting="network" aria-selected="false">网络连接</button><button type="button" role="tab" id="settings-tab-appearance" aria-controls="settings-appearance" data-setting="appearance" aria-selected="false">显示设置</button><button type="button" role="tab" id="settings-tab-about" aria-controls="settings-about" data-setting="about" aria-selected="false">关于</button></div></div>
+      <div class="fade-panel-stack">
+      <section class="settings-panel fade-surface page-slide" id="settings-security" role="tabpanel" aria-labelledby="settings-tab-security">
+      <header class="settings-intro"><h2>登录怎么管</h2><p>在这里保存或更换进入管理台用的登录密钥。</p></header><div class="list prefs">
+        <div class="row pref"><div class="who"><div class="name" id="credentialHeading">管理员登录密钥</div><div class="sub" id="credentialReason">首次启动自动生成。请在首次进入后的 15 分钟内保存到密码管理器；这是进入管理台用的，不是设备接入码。</div></div><button type="button" class="button subtle" id="revealCredentials" aria-controls="credentialPanel" aria-expanded="false">查看登录信息</button></div>
+        <div class="credential-panel fade-surface" id="credentialPanel" inert hidden>
+          <p class="credential-account">登录账号：<strong>admin</strong></p>
+          <div class="credential-step"><div><h3>保存登录密钥</h3><p>复制后存到密码管理器。以后登录管理台时要填它。</p></div><div class="credential-value"><code id="credentialPassword" class="copyable">—</code><button type="button" class="button subtle" id="copyCredentialPassword">复制登录密钥</button></div></div>
+          <div class="credential-actions"><button type="button" class="button primary" id="savedCredentials" hidden>我已保存，继续</button><button type="button" class="text action" id="hideCredentials">先收起</button></div>
+        </div>
+        <form class="row pref settings-auth-form" id="adminAuthForm"><label class="who" for="newAdminPassword"><span class="name">更换管理员登录密钥</span><span class="sub" id="newAdminPasswordHint">保存前会核对当前密钥，更换后需要重新登录。</span></label><input id="newAdminPassword" aria-describedby="newAdminPasswordHint" type="password" autocomplete="new-password" placeholder="新的管理员登录密钥" required><button type="submit" class="button subtle">保存</button></form>
+        <div class="row pref"><div class="who"><div class="name">二步验证</div><div class="sub" id="totpStatus">读取安全状态…</div></div><button type="button" class="button subtle" id="manageTotp" disabled>设置二步验证</button></div>
+      </div>
+      <details class="settings-extra fade-disclosure"><summary><strong>更多登录选项</strong><span>桌面版登录、通行密钥与已登录设备</span></summary><div class="list prefs">
+        <div class="row pref"><div class="who"><div class="name">管理员安全</div><div class="sub">密码更新和高危操作都需要最近一次管理员复核</div></div><span class="pill">会话受保护</span></div>
+        <div class="row pref"><div class="who"><div class="name">通行密钥（Passkey）</div><div class="sub" id="passkeyReason">检查服务端是否配置 Passkey…</div></div><span class="pill" id="passkeyStatus">—</span></div>
+        <div class="row pref"><div class="who"><div class="name">会话凭据</div><div class="sub">登录状态由浏览器保护，不需要手工复制。</div></div></div>
+        <div class="row pref"><div class="who"><div class="name">需要密码登录</div><div class="sub" id="passwordLoginReason">该开关只影响桌面版；浏览器管理台始终需要登录密钥</div></div><label class="switch"><input id="passwordLoginToggle" type="checkbox" role="switch" aria-describedby="passwordLoginReason"><span aria-hidden="true"></span><span class="sr-only">需要密码登录</span></label></div>
+        <div class="row pref"><div class="who"><div class="name">通行密钥管理</div><div class="sub">注册与移除需要服务端提供管理能力；登录可使用已配置的 Passkey</div></div><button type="button" class="button subtle" id="managePasskey">查看通行密钥状态</button></div>
+      </div><div class="row-head session-head"><h3 class="label">已登录会话</h3><span class="note">让其他会话退出前，需要核对你的登录密钥</span></div><div class="list" id="sessionList" aria-live="polite"><p class="empty-state">读取登录状态…</p></div></details>
+      <details class="settings-extra fade-disclosure"><summary><strong>备份与加密</strong><span>仅在备份、恢复或维护数据时使用</span></summary><div class="list prefs">
+        <div class="row pref"><div class="who"><div class="name">数据库加密方式</div><div class="sub" id="kekVersion">当前版本 —</div></div><code id="kekSource">—</code></div>
+        <div class="row pref fade-surface" id="kekRotationRow" hidden><div class="who"><div class="name">轮换数据库加密密钥</div><div class="sub" id="kekRotationStatus" role="status">自动备份数据库，短暂停止服务后恢复连接。</div></div><button type="button" class="button subtle" id="rotateKek" disabled>轮换密钥</button></div>
+        <div class="row pref"><div class="who"><div class="name">备份数据库</div><div class="sub">下载一份完整的部署快照。文件含加密后的凭据与审计记录，请存放到受控位置。</div></div><button type="button" class="button subtle" id="backupDatabase">下载备份</button></div>
+        <div class="row pref"><div class="who"><div class="name">从备份恢复</div><div class="sub">上传快照后写入一个全新文件，不会替换正在运行的数据库。切换需停止服务并指定新文件。</div></div><button type="button" class="button subtle" id="restoreDatabase">选择备份文件</button><input type="file" id="restoreFile" accept=".db,application/vnd.sqlite3,application/octet-stream" hidden></div>
+      </div></details></section>
+      <section class="settings-panel fade-surface page-slide" id="settings-network" role="tabpanel" aria-labelledby="settings-tab-network" hidden inert><div class="list prefs"><div class="row pref"><div class="who"><div class="name">管理监听</div><div class="sub">HTTPS 管理入口状态</div></div><code id="networkOrigin">—</code></div><div class="row pref"><div class="who"><div class="name">业务隧道端口</div><div class="sub">只读展示，修改需服务端策略</div></div><code id="networkTunnel">:9443</code></div><div class="row pref"><div class="who"><div class="name">允许私网段</div><div class="sub">由管理员服务配置；本页不启用任意目标</div></div><span class="pill">服务端管理</span></div></div></section>
+      <section class="settings-panel fade-surface page-slide" id="settings-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden inert><div class="list prefs">
+        <div class="row pref"><div class="who"><div class="name">外观主题</div><div class="sub">跟随系统、浅色或深色</div></div><div class="seg-control" role="group" aria-label="外观主题"><button type="button" data-theme-choice="system">跟随系统</button><button type="button" data-theme-choice="light">浅色</button><button type="button" data-theme-choice="dark">深色</button></div></div>
+        <div class="row pref"><div class="who"><div class="name">高对比度</div><div class="sub">提高边界、焦点与状态标签对比</div></div><label class="switch"><input id="highContrast" type="checkbox" role="switch"><span aria-hidden="true"></span><span class="sr-only">高对比度</span></label></div>
+        <div class="row pref"><div class="who"><div class="name">减少动效</div><div class="sub">尊重系统偏好并可手动启用</div></div><label class="switch"><input id="reducedMotion" type="checkbox" role="switch"><span aria-hidden="true"></span><span class="sr-only">减少动效</span></label></div>
+        <div class="row pref"><div class="who"><div class="name">语言</div><div class="sub">控制台语言</div></div><div class="seg-control"><button type="button" class="on">简体中文</button><button type="button" disabled title="后续版本提供">English</button></div></div>
+      </div></section>
+      <section class="settings-panel fade-surface page-slide" id="settings-about" role="tabpanel" aria-labelledby="settings-tab-about" hidden inert><div class="list prefs"><div class="row pref"><div class="who"><div class="name">虎符管理控制台</div><div class="sub">服务端控制面 · 默认拒绝访问控制</div></div><span class="pill" id="aboutVersion">—</span></div><div class="row pref update-row"><div class="who"><div class="name">软件更新</div><div class="sub" id="updateStatus" role="status" aria-live="polite">点击检查更新时才访问发布渠道。</div><div class="sub update-error" role="alert" id="updateError" hidden></div><div class="update-details" id="updateDetails" hidden><span>最新版本 <code id="updateLatestVersion">—</code></span><span>渠道 <strong id="updateChannel">—</strong></span><span>发布时间 <span id="updatePublishedAt">—</span></span><span id="updateReleaseName" hidden></span><a id="updateReleaseLink" target="_blank" rel="noopener noreferrer" hidden>查看发布说明</a></div><p id="updateManualNote" class="sub" hidden></p></div><div class="update-actions"><button type="button" class="button subtle" id="checkUpdate">检查更新</button><button type="button" class="button primary" id="prepareUpdate" hidden>准备更新</button><button type="button" class="button primary" id="applyUpdate" hidden>重启并更新</button></div></div><div class="row pref"><div class="who"><div class="name">开源许可</div><div class="sub" id="aboutLicense">读取许可信息…</div></div></div><div class="row pref"><div class="who"><div class="name">服务端公钥指纹</div><div class="sub">用于设备信任登记；不是上游凭据</div></div><code class="copyable" id="aboutFingerprint">未配置</code></div><div class="row pref"><div class="who"><div class="name">运行模式</div><div class="sub">Web 管理入口</div></div><code id="aboutMode">—</code></div></div></section>
+      </div>
+    </section>
+  </main>
+
+  <section class="login-screen fade-surface page-slide" id="startupScreen" aria-labelledby="startupTitle">
+    <div class="login-card startup-card">
+      <img class="login-mark" src="/assets/hufu-mark.svg" alt=""><p class="eyebrow">虎符 · 安全工作台</p>
+      <h1 id="startupTitle">正在连接管理台</h1>
+      <p class="view-subtitle" id="startupMessage" role="status">正在检查本机服务和登录状态…</p>
+      <button type="button" class="button primary full-width" id="retryStartup" hidden>重新连接</button>
+    </div>
+  </section>
+
+  <section class="login-screen fade-surface page-slide" id="setupScreen" aria-labelledby="setupTitle" inert hidden>
+    <div class="login-card">
+      <img class="login-mark" src="/assets/hufu-mark.svg" alt=""><p class="eyebrow">虎符 · 安全工作台</p><h1 id="setupTitle">设置登录密钥</h1>
+      <p class="view-subtitle">只需设置一次。以后你可以用这个密钥进入虎符。</p>
+      <form id="setupForm" autocomplete="off">
+        <label>管理员登录密钥<input id="setupPassword" name="password" type="password" autocomplete="new-password" required></label>
+        <label>再输入一次<input id="setupPasswordConfirm" name="password_confirm" type="password" autocomplete="new-password" required></label>
+        <button type="submit" class="button primary full-width" id="setupSubmit">保存并进入虎符</button>
+      </form>
+      <p class="login-message" id="setupMessage" role="status" aria-live="polite"></p>
+      <p class="login-security">设置完成后，在「设置 → 登录与安全」里查看或更换登录信息。</p>
+    </div>
+  </section>
+
+  <section class="login-screen fade-surface page-slide" id="loginScreen" aria-labelledby="loginTitle" inert hidden>
+    <div class="login-card">
+      <img class="login-mark" src="/assets/hufu-mark.svg" alt=""><p class="eyebrow">虎符 · 安全工作台</p><h1 id="loginTitle">登录虎符</h1><p class="view-subtitle">用管理员登录密钥进入管理台。</p>
+      <form id="loginForm" autocomplete="on"><label>用户名<input id="loginUsername" name="username" autocomplete="username" required></label><label>管理员登录密钥<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label><label id="loginTotpRow" hidden>验证器的 6 位动态码<input id="loginTotp" name="totp" type="password" inputmode="numeric" autocomplete="one-time-code" aria-describedby="loginTotpHint" maxlength="6" pattern="[0-9]{6}" disabled><small class="login-field-hint" id="loginTotpHint">输入身份验证器此刻显示的 6 位数字。</small></label><button type="submit" class="button primary full-width">登录</button></form>
+      <p class="login-message" id="loginMessage" role="status" aria-live="polite"></p><button type="button" class="text passkey-button" id="passkeyLogin">改用通行密钥</button>
+      <p class="login-security">设备接入码和设备审批码只用于绑定设备。</p>
+    </div>
+  </section>
+
+  <div class="modal fade-surface" id="modal" hidden inert>
+    <div class="modal-scrim" data-modal-close="true"></div>
+    <section class="dialog framed" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <header class="ehead"><div><p class="eyebrow" id="modalEyebrow">CONFIRM ACTION</p><h2 id="modalTitle">确认操作</h2></div><button type="button" class="icon" id="modalClose" aria-label="关闭">×</button></header>
+      <form id="modalForm"><div class="ebody" id="modalBody"></div><p class="modal-error" id="modalError" role="alert" hidden></p><footer class="bar"><span class="grow"></span><button type="button" class="button subtle" id="providerWizardBack" hidden>上一步</button><button type="button" class="button subtle" data-modal-close="true">取消</button><button type="button" class="button primary" id="providerWizardContinue" hidden>下一步：填写信息</button><button type="submit" class="button primary" id="modalSubmit">确认</button></footer></form>
+    </section>
+  </div>
+</body>
+</html>

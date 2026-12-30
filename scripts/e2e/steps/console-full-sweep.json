@@ -1,0 +1,804 @@
+[
+  {
+    "click": "[data-view=\"settings\"]"
+  },
+  {
+    "wait": 600
+  },
+  {
+    "click": "#revealCredentials"
+  },
+  {
+    "wait": 1200
+  },
+  {
+    "waitFor": {
+      "selector": "#credentialPanel",
+      "visible": true,
+      "timeout": 8000
+    }
+  },
+  {
+    "save": {
+      "as": "adminPassword",
+      "expr": "document.getElementById('credentialPassword').textContent.trim()"
+    }
+  },
+  {
+    "eval": "String(!!window).length"
+  },
+  {
+    "click": "[data-view=\"overview\"]"
+  },
+  {
+    "wait": 500
+  },
+  {
+    "assert": {
+      "selector": "#apiStatus",
+      "visible": true
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#apiStatus",
+      "contains": "已连接"
+    }
+  },
+  {
+    "shot": "01-overview"
+  },
+  {
+    "assert": {
+      "selector": "#gatewayMark",
+      "visible": true
+    }
+  },
+  {
+    "eval": "document.getElementById('gatewayMark').classList.contains('on')"
+  },
+  {
+    "assertText": {
+      "selector": "#gatewayStatus",
+      "contains": "运行中"
+    }
+  },
+  {
+    "eval": "['homeDetails','connectionDetails','connectionAdvanced'].forEach(id=>{const el=document.getElementById(id);if(el)el.open=true});true"
+  },
+  {
+    "assert": {
+      "selector": "#accessCode",
+      "visible": true
+    }
+  },
+  {
+    "eval": "document.getElementById('accessCode').textContent.trim().startsWith('HU1-')"
+  },
+  {
+    "eval": "document.getElementById('accessCode').getBoundingClientRect().width"
+  },
+  {
+    "assert": {
+      "selector": "#qrToggle",
+      "visible": true
+    }
+  },
+  {
+    "click": "#qrToggle"
+  },
+  {
+    "waitFor": {
+      "selector": "#accessQrRow",
+      "visible": true,
+      "timeout": 8000
+    }
+  },
+  {
+    "eval": "document.getElementById('accessQr').complete && document.getElementById('accessQr').naturalWidth > 0"
+  },
+  {
+    "shot": "02-overview-qr"
+  },
+  {
+    "click": "#qrToggle"
+  },
+  {
+    "waitFor": {
+      "selector": "#accessQrRow",
+      "visible": false,
+      "timeout": 8000
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#metricDevices",
+      "contains": "0"
+    }
+  },
+  {
+    "assert": {
+      "selector": "#killToggle",
+      "visible": true
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#killState",
+      "contains": "已关闭"
+    }
+  },
+  {
+    "assert": {
+      "selector": "#overviewActivity",
+      "visible": true
+    }
+  },
+  {
+    "click": "[data-view=\"devices\"]"
+  },
+  {
+    "assert": {
+      "selector": "#deviceHead",
+      "visible": true
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#deviceHead .label",
+      "contains": "已接入设备"
+    }
+  },
+  {
+    "assert": {
+      "selector": "#deviceSearch",
+      "visible": true
+    }
+  },
+  {
+    "fill": {
+      "selector": "#deviceSearch",
+      "text": "nothing-matches-this"
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#deviceList",
+      "contains": "尚无已接入设备"
+    }
+  },
+  {
+    "fill": {
+      "selector": "#deviceSearch",
+      "text": ""
+    }
+  },
+  {
+    "shot": "03-devices"
+  },
+  {
+    "click": "[data-view=\"providers\"]"
+  },
+  {
+    "wait": 500
+  },
+  {
+    "assert": {
+      "selector": "#providerSearch",
+      "visible": true
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#providerCount",
+      "contains": ""
+    }
+  },
+  {
+    "assert": {
+      "selector": "#addProvider",
+      "visible": true
+    }
+  },
+  {
+    "shot": "04-providers-empty"
+  },
+  {
+    "click": "#addProvider"
+  },
+  {
+    "waitFor": {
+      "selector": "#modal",
+      "visible": true,
+      "timeout": 8000
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#modalTitle",
+      "contains": "连接新平台"
+    }
+  },
+  {
+    "select": {
+      "selector": "select[name=\"platform\"]",
+      "value": "npm"
+    }
+  },
+  {
+    "click": "#providerWizardContinue"
+  },
+  {
+    "assert": {
+      "selector": "#modalBody input[name=\"username\"]",
+      "visible": false
+    }
+  },
+  {
+    "shot": "05-provider-form-npm"
+  },
+  {
+    "click": "#providerWizardBack"
+  },
+  {
+    "select": {
+      "selector": "select[name=\"platform\"]",
+      "value": "githubapp"
+    }
+  },
+  {
+    "click": "#providerWizardContinue"
+  },
+  {
+    "wait": 300
+  },
+  {
+    "assert": {
+      "selector": "input[name=\"app_id\"]",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "textarea[name=\"repositories\"]",
+      "visible": true
+    }
+  },
+  {
+    "shot": "06-provider-form-githubapp"
+  },
+  {
+    "click": "#providerWizardBack"
+  },
+  {
+    "select": {
+      "selector": "select[name=\"platform\"]",
+      "value": "genericgit"
+    }
+  },
+  {
+    "click": "#providerWizardContinue"
+  },
+  {
+    "wait": 300
+  },
+  {
+    "assert": {
+      "selector": "#modalBody input[name=\"username\"]",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "input[name=\"app_id\"]",
+      "visible": false
+    }
+  },
+  {
+    "shot": "07-provider-form-genericgit"
+  },
+  {
+    "press": "Escape"
+  },
+  {
+    "waitFor": {
+      "selector": "#modal",
+      "visible": false,
+      "timeout": 8000
+    }
+  },
+  {
+    "click": "#addProvider"
+  },
+  {
+    "waitFor": {
+      "selector": "#modal",
+      "visible": true,
+      "timeout": 8000
+    }
+  },
+  {
+    "select": {
+      "selector": "select[name=\"platform\"]",
+      "value": "npm"
+    }
+  },
+  {
+    "click": "#providerWizardContinue"
+  },
+  {
+    "click": "details.platform-notes summary"
+  },
+  {
+    "fill": {
+      "selector": "input[name=\"name\"]",
+      "text": "e2e-registry"
+    }
+  },
+  {
+    "fill": {
+      "selector": "input[name=\"credential\"]",
+      "text": "synthetic-token-for-ui-test"
+    }
+  },
+  {
+    "fill": {
+      "selector": "#modalBody input[name=\"admin_password\"]",
+      "text": "${adminPassword}"
+    }
+  },
+  {
+    "click": "#modalSubmit"
+  },
+  {
+    "wait": 2500
+  },
+  {
+    "assertText": {
+      "selector": "#providerNextTitle",
+      "contains": "已保存"
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#providerList",
+      "contains": "e2e-registry"
+    }
+  },
+  {
+    "assert": {
+      "selector": "#providerCount",
+      "visible": true
+    }
+  },
+  {
+    "shot": "08-provider-created"
+  },
+  {
+    "fill": {
+      "selector": "#providerSearch",
+      "text": "e2e"
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#providerList",
+      "contains": "e2e-registry"
+    }
+  },
+  {
+    "fill": {
+      "selector": "#providerSearch",
+      "text": "zzz-no-match"
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#providerList",
+      "contains": "没有匹配"
+    }
+  },
+  {
+    "fill": {
+      "selector": "#providerSearch",
+      "text": ""
+    }
+  },
+  {
+    "click": "[data-view=\"overview\"]"
+  },
+  {
+    "wait": 400
+  },
+  {
+    "click": "#enrollLocal"
+  },
+  {
+    "wait": 6000
+  },
+  {
+    "eval": "document.getElementById('enrollApproval').hidden ? 'no-code' : document.getElementById('enrollApprovalCode').textContent.trim()"
+  },
+  {
+    "save": {
+      "as": "approvalCode",
+      "expr": "document.getElementById('enrollApprovalCode').textContent.trim()"
+    }
+  },
+  {
+    "click": "[data-view=\"devices\"]"
+  },
+  {
+    "wait": 800
+  },
+  {
+    "click": "#pendingList .row .button.primary"
+  },
+  {
+    "wait": 500
+  },
+  {
+    "fill": {
+      "selector": "#modalBody input[name=\"code\"]",
+      "text": "${approvalCode}"
+    }
+  },
+  {
+    "click": "#modalSubmit"
+  },
+  {
+    "wait": 2000
+  },
+  {
+    "eval": "document.getElementById('toast').textContent"
+  },
+  {
+    "click": "[data-view=\"providers\"]"
+  },
+  {
+    "wait": 500
+  },
+  {
+    "click": "[data-inner=\"policies\"]"
+  },
+  {
+    "wait": 400
+  },
+  {
+    "assert": {
+      "selector": "#addPolicy",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "#policyDeviceFilter",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "#policyProviderFilter",
+      "visible": true
+    }
+  },
+  {
+    "shot": "09-policies-empty"
+  },
+  {
+    "click": "#addPolicy"
+  },
+  {
+    "waitFor": {
+      "selector": "#modal",
+      "visible": true,
+      "timeout": 8000
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#modalTitle",
+      "contains": "ACL"
+    }
+  },
+  {
+    "eval": "[...document.querySelectorAll('select[name=\"provider_id\"] option')].map(o=>o.value).filter(Boolean).length"
+  },
+  {
+    "press": "Escape"
+  },
+  {
+    "click": "[data-view=\"audit\"]"
+  },
+  {
+    "assert": {
+      "selector": "#applyAuditFilters",
+      "visible": true
+    }
+  },
+  {
+    "assertCount": {
+      "selector": "#view-audit .sess-filter",
+      "exactly": 5
+    }
+  },
+  {
+    "eval": "Math.round(document.getElementById('auditFrom').getBoundingClientRect().width)"
+  },
+  {
+    "assert": {
+      "selector": "#sseStatus",
+      "visible": true
+    }
+  },
+  {
+    "assertCount": {
+      "selector": "#auditList .call-item",
+      "atLeast": 1
+    }
+  },
+  {
+    "assert": {
+      "selector": "#refreshCredentials",
+      "visible": true
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#credentialList",
+      "contains": "暂无"
+    }
+  },
+  {
+    "select": {
+      "selector": "#auditDecision",
+      "value": "DENY"
+    }
+  },
+  {
+    "click": "#applyAuditFilters"
+  },
+  {
+    "wait": 800
+  },
+  {
+    "eval": "document.getElementById('auditList').innerText.length"
+  },
+  {
+    "assert": {
+      "selector": "#exportAuditJSON",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "#exportAuditCSV",
+      "visible": true
+    }
+  },
+  {
+    "select": {
+      "selector": "#auditDecision",
+      "value": ""
+    }
+  },
+  {
+    "click": "#applyAuditFilters"
+  },
+  {
+    "wait": 800
+  },
+  {
+    "assertCount": {
+      "selector": "#auditList .call-item",
+      "atLeast": 1
+    }
+  },
+  {
+    "shot": "10-audit"
+  },
+  {
+    "click": "[data-view=\"settings\"]"
+  },
+  {
+    "assert": {
+      "selector": "#revealCredentials",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "#passwordLoginToggle",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "#adminAuthForm",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "#manageTotp",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "#managePasskey",
+      "visible": true
+    }
+  },
+  {
+    "eval": "document.getElementById('passwordLoginToggle').checked"
+  },
+  {
+    "shot": "11-settings-security"
+  },
+  {
+    "click": "#revealCredentials"
+  },
+  {
+    "wait": 1200
+  },
+  {
+    "waitFor": {
+      "selector": "#credentialPanel",
+      "visible": true,
+      "timeout": 8000
+    }
+  },
+  {
+    "eval": "document.getElementById('credentialPassword').textContent.trim().length"
+  },
+  {
+    "eval": "/^[A-Z2-7]{16,64}$/.test(document.getElementById('credentialTotp').textContent.trim())"
+  },
+  {
+    "assertCount": {
+      "selector": "#sessionList .row",
+      "atLeast": 1
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#sessionList",
+      "contains": "强制登出"
+    }
+  },
+  {
+    "shot": "12-settings-credentials"
+  },
+  {
+    "click": "[data-setting=\"network\"]"
+  },
+  {
+    "wait": 400
+  },
+  {
+    "assertText": {
+      "selector": "#networkTunnel",
+      "contains": ":"
+    }
+  },
+  {
+    "assert": {
+      "selector": "#networkOrigin",
+      "visible": true
+    }
+  },
+  {
+    "shot": "13-settings-network"
+  },
+  {
+    "click": "[data-setting=\"appearance\"]"
+  },
+  {
+    "wait": 400
+  },
+  {
+    "assert": {
+      "selector": "#highContrast",
+      "visible": true
+    }
+  },
+  {
+    "assert": {
+      "selector": "#reducedMotion",
+      "visible": true
+    }
+  },
+  {
+    "click": "[data-theme-choice=\"dark\"]"
+  },
+  {
+    "wait": 600
+  },
+  {
+    "eval": "document.documentElement.dataset.theme"
+  },
+  {
+    "shot": "14-settings-dark"
+  },
+  {
+    "click": "[data-theme-choice=\"light\"]"
+  },
+  {
+    "wait": 600
+  },
+  {
+    "eval": "document.documentElement.dataset.theme"
+  },
+  {
+    "shot": "15-settings-light"
+  },
+  {
+    "click": "[data-setting=\"about\"]"
+  },
+  {
+    "wait": 400
+  },
+  {
+    "assertText": {
+      "selector": "#aboutMode",
+      "contains": "桌面"
+    }
+  },
+  {
+    "assert": {
+      "selector": "#aboutFingerprint",
+      "visible": true
+    }
+  },
+  {
+    "shot": "16-settings-about"
+  },
+  {
+    "click": "[data-view=\"overview\"]"
+  },
+  {
+    "wait": 500
+  },
+  {
+    "assert": {
+      "selector": "#killToggle",
+      "visible": true
+    }
+  },
+  {
+    "click": "#killToggle"
+  },
+  {
+    "waitFor": {
+      "selector": "#modal",
+      "visible": true,
+      "timeout": 8000
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#modalTitle",
+      "contains": "熔断"
+    }
+  },
+  {
+    "press": "Escape"
+  },
+  {
+    "waitFor": {
+      "selector": "#modal",
+      "visible": false,
+      "timeout": 8000
+    }
+  },
+  {
+    "assertText": {
+      "selector": "#killState",
+      "contains": "已关闭"
+    }
+  },
+  {
+    "shot": "17-overview-final"
+  }
+]

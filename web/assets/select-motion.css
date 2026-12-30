@@ -1,0 +1,111 @@
+/* Animate only actual single-select popups. Keep the browser's own options,
+   keyboard behavior, top-layer placement, and unsupported-platform fallback. */
+@supports (appearance: base-select) and (transition-behavior: allow-discrete) and selector(::picker(select)) {
+  :where(select:not([multiple], [size]:not([size="1"]))),
+  :where(select:not([multiple], [size]:not([size="1"])))::picker(select) {
+    appearance: base-select;
+  }
+
+  :where(select:not([multiple], [size]:not([size="1"])))::picker(select) {
+    box-sizing: border-box;
+    max-inline-size: calc(100dvw - 16px);
+    max-block-size: min(50dvh, 320px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--card);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: var(--shadow);
+    transform: scaleY(.12);
+    transform-origin: center top;
+    pointer-events: none;
+    transition:
+      transform var(--motion-fade-out, 120ms) var(--motion-fade-ease, ease),
+      display var(--motion-fade-out, 120ms),
+      overlay var(--motion-fade-out, 120ms);
+    transition-behavior: allow-discrete;
+  }
+
+  /* Keep the edge touching the collapsed field fixed, including on close. */
+  :where(select[data-picker-direction="up"])::picker(select) {
+    transform-origin: center bottom;
+  }
+
+  :where(select:not([multiple], [size]:not([size="1"]))):open::picker(select) {
+    transform: scaleY(1);
+    pointer-events: auto;
+    transition-duration: var(--motion-fade-in, 160ms);
+  }
+
+  @starting-style {
+    :where(select:not([multiple], [size]:not([size="1"]))):open::picker(select) {
+      transform: scaleY(.12);
+    }
+  }
+
+  :where(select:not([multiple], [size]:not([size="1"]))) option {
+    padding: 8px 10px;
+    text-align: start;
+    justify-content: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Align each label with the leading edge of the field; reserve the
+     indicator on the trailing side so checking a row never moves its text. */
+  :where(select:not([multiple], [size]:not([size="1"]))) option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+  }
+
+  :where(select:not([multiple], [size]:not([size="1"]))) option:checked {
+    background-color: var(--pill);
+    font-weight: 650;
+  }
+
+  /* Match the audit field and its menu to the console even when the browser's
+     built-in customizable picker is used. Native selection stays in charge. */
+  @media (forced-colors: none) {
+    #view-audit #auditDecision {
+      appearance:base-select;
+      display:inline-flex;
+      align-items:center;
+      gap:10px;
+      padding-inline:12px;
+      background-image:none;
+    }
+    #auditDecision::picker-icon {
+      content:"";
+      flex:none;
+      inline-size:7px;
+      block-size:7px;
+      margin-inline-start:auto;
+      border:solid var(--accent);
+      border-width:0 1.5px 1.5px 0;
+      transform:translateY(-2px) rotate(45deg);
+    }
+    #auditDecision:open::picker-icon { transform:translateY(2px) rotate(225deg); }
+    #auditDecision::picker(select) { padding:4px;border-radius:10px; }
+    #auditDecision option {
+      align-items:center;
+      min-block-size:38px;
+      padding:8px;
+      border-radius:6px;
+      font:500 13px/1.25 var(--font);
+    }
+    #auditDecision option:checked,
+    #auditDecision option:hover,
+    #auditDecision option:focus-visible { background:var(--accent-soft);color:var(--fg); }
+    #auditDecision option:checked { font-weight:650; }
+    #auditDecision option::checkmark { color:var(--accent); }
+  }
+
+  :root[data-motion="reduced"] :where(select)::picker(select) {
+    transition: none !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(select)::picker(select) { transition: none !important; }
+  }
+}

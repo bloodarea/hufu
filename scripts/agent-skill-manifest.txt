@@ -1,0 +1,14 @@
+# Files that constitute the distributable Agent Skill package.
+# One repository-relative-to-agent-skill/ path per line; blank lines and lines
+# starting with '#' are ignored. Maintainer material (tests/, olds/, evidence
+# logs) is deliberately excluded from the consumer package.
+README.md
+SKILL.md
+cli-contract.tsv
+commands.md
+json-output.md
+safety.md
+examples/commands.tsv
+examples/help-check.sh
+examples/workflow.md
+evidence/verification.md

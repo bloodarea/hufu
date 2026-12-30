@@ -1,0 +1,4 @@
+# Synthetic public documentation violation
+This feature is not yet implemented.
+TODO: describe a planned feature.
+状态：待实现；此占位说明属于内部过程文档。

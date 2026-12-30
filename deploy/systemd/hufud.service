@@ -1,0 +1,69 @@
+# Hardened systemd unit for the Hufu headless server.
+#
+# Install:
+#   sudo install -D -m 0644 deploy/systemd/hufud.service /etc/systemd/system/hufud.service
+#   sudo install -D -m 0600 deploy/systemd/hufud.env.example /etc/hufu/hufu.env
+#   sudo systemctl daemon-reload && sudo systemctl enable --now hufud
+#
+# The unit runs as the unprivileged "hufu" account and never requires a
+# capability: both listeners use ports above 1023 (Admin 8443, tunnel 9443).
+# See deploy/README.md for the one-time bootstrap ordering.
+
+[Unit]
+Description=Hufu credential gateway (Admin HTTPS console and mTLS device tunnel)
+Documentation=https://github.com/bloodarea/hufu
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hufu
+Group=hufu
+# The environment file carries no secrets: the KEK is a protected file named by
+# HUFU_KEK_FILE that an operator prepares outside the unit.
+EnvironmentFile=/etc/hufu/hufu.env
+ExecStart=/usr/local/bin/hufud serve --web
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# --- Filesystem ---
+# ProtectSystem=strict makes the whole filesystem read-only except the paths
+# granted below; the only writable state is the data directory.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RuntimeDirectory=hufu
+RuntimeDirectoryMode=0700
+StateDirectory=hufu
+StateDirectoryMode=0700
+ConfigurationDirectory=hufu
+ReadWritePaths=/var/lib/hufu
+ReadOnlyPaths=/etc/hufu
+UMask=0077
+
+# --- Privilege and kernel surface ---
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateDevices=true
+PrivateNetwork=false
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+LimitNOFILE=65536
+LimitNPROC=4096
+
+[Install]
+WantedBy=multi-user.target

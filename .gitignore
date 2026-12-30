@@ -1,0 +1,106 @@
+# .gitignore for Hufu
+
+# Binaries
+bin/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Build output
+dist/
+build/
+
+# Go
+/vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Environment & secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Test output
+coverage.out
+coverage.html
+*.test
+
+# Internal & reference (not for public repo)
+docs/internal/
+references/
+
+# Temporary
+tmp/
+.tmp/
+*.tmp
+
+# Go build cache & temp (project-local, keeps C: free)
+.gocache/
+
+# Windows reserved device name artifacts (CON/NUL/etc) cannot be removed via
+# POSIX tools on some FS; they are never real project files.
+CON
+
+# Local runtime state, key material and backups. The ignore list is a last
+# line of defence: these files must also stay out of archives and handovers.
+*.db
+*.db-wal
+*.db-shm
+*.db.bak
+*.sqlite
+*.sqlite3
+kek-v*.bin
+*.crt
+*.pfx
+*.kdbx
+*.ppk
+.netrc
+.npmrc
+.envrc
+
+# Dependency and tool caches
+node_modules/
+.venv/
+venv/
+__pycache__/
+
+
+# Local-only deployment data, logs and generated verification/release output.
+/data/
+/logs/
+/output/
+/artifacts/
+/backups/
+/runtime/
+/.hufu-update-*
+*.log
+/scripts/receipt-*.txt
+/web/tests/browser-evidence.json
+/*.zip
+/*.tar.gz
+/*.sha256
+*.env
+!*.env.example
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-journal
+*.sqlite-journal
+*.sqlite3-journal
+*.keystore
+*.jks

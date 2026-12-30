@@ -1,0 +1,130 @@
+# Hufu v0.1 快速上手
+
+Hufu 将上游长效凭据保留在服务端，为独立设备提供经审批、按资源和操作授权的访问。
+
+有两条路子：
+
+- **Windows 桌面版（推荐）**：服务端内置在桌面进程里，首次启动自动建号，界面里就能完成接入与授权。见 [§0 桌面版最短路径](#0-桌面版最短路径)。
+- **浏览器版 / 无桌面环境**：启动服务后，从服务器本机打开管理台即可自动创建首个管理员。远程访问不提供自动建号，见 §4。
+
+以下命令使用 Windows PowerShell，从仓库根目录执行。
+
+## 0. 桌面版最短路径
+
+如果只需要 Windows 桌面版，走这一段就够了：
+
+```powershell
+# 构建（产物在 bin/windows-amd64/）
+sh scripts/build.sh
+
+# 启动：无需任何初始化命令，窗口直接进入已登录的控制台
+.\bin\windows-amd64\hufud-desktop.exe serve --data-dir .\data
+```
+
+首次启动会在数据目录内自动生成受保护的 KEK；只有在自己托管密钥时才需要设置 `HUFU_KEK_FILE`（见 §2）。
+
+首次启动会自动生成管理员登录密钥，桌面版默认可直接进入。可在「系统设置 → 登录与安全」开启桌面版登录提示或二步验证；二步验证默认关闭。
+
+接着在概览页：
+
+1. 复制**接入码**，在客户端机器执行 `hufu connect <接入码>`；也可以直接扫概览页上的二维码；
+2. 或在同一台机器上直接点**「本机接入」**：桌面会调用随包的 CLI 完成 `connect`，并把服务端签发的一次性审批短码显示在窗口里、自动填入「设备」页的审批表单；
+3. 在「设备」页批准该请求；
+4. 在「上游与授权」页添加 Provider 与策略（默认拒绝，必须显式授权）。
+
+如果桌面找不到 CLI，概览页的「选择 CLI 路径」可手动指定。
+
+## 1. 构建
+
+准备 Go 1.27.3；使用 Git/npm 业务时，还需安装相应工具。Windows 桌面模式需要 WebView2 Runtime。
+
+```powershell
+# 一条命令构建全部产物，输出到 bin/<os>-<arch>/（该目录不纳入版本库）
+sh scripts/build.sh
+
+.\bin\windows-amd64\hufu.exe --version
+```
+
+客户端版本输出构建时的提交标识（未打标签时为 `v0.1.0`）。`scripts/build.sh` 同时产出 Windows 原生桌面壳 `hufud-desktop`，以不带 `--web` 的 `serve` 启动；无头版本使用下文命令。
+
+## 2. 密钥材料与数据目录
+
+服务端首次启动会在数据目录内自动生成受保护的 KEK 文件（Windows 使用当前用户专属 DACL，POSIX 使用 0600 且校验属主）；日志只报告来源类别，不打印任何密钥字节。浏览器版的首个管理员也不需要预置 Argon2id 哈希——见 §4 的一次性引导。
+
+```powershell
+$serverDir = Join-Path $env:LOCALAPPDATA 'HufuServer'
+New-Item -ItemType Directory -Force $serverDir | Out-Null
+$env:HUFU_DATA_DIR = $serverDir
+```
+
+该数据目录同时保存上游凭据信封与管理员的加密副本，应作为密钥材料单独备份并限制访问；丢失后无法解密其保护的数据。
+
+需要自己管理密钥材料时（例如集中式 KMS 托管、或要求数据目录与密钥分离），仍可显式设置 `HUFU_KEK_FILE` 指向 32 字节原始随机数据文件，并确保只有服务账户可读写。不要覆盖已有 KEK，不要提交到仓库、写入日志或发送到客户端。
+
+## 3. 启动服务端
+
+```powershell
+.\bin\windows-amd64\hufud.exe serve --web --data-dir $serverDir --admin-listen 127.0.0.1:8443 --tunnel-listen 127.0.0.1:9443
+```
+
+此例把业务隧道限制在本机以便首次试用。默认 Admin 地址为 `127.0.0.1:8443`，默认业务隧道监听地址为 `:9443`（非特权端口）；远程设备使用服务端可达的隧道地址，并由运营者配置网络访问。Admin 保持回环监听。
+
+首次运行会初始化 SQLite 数据库及服务端证书。启动信息包含 `admin_spki`、`tunnel_spki`、Admin URL 和隧道地址。
+
+**Admin SPKI 与 tunnel SPKI 是两个不同指纹，对应不同密钥。** `admin_spki`（启动日志的兼容字段 `SPKI` 也指它）用于核对 Admin HTTPS 证书；`tunnel_spki` 才是 `hufu trust add --pin` 需要的业务隧道指纹。请通过可信的带外渠道取得完整指纹，不能互换、不能在连接失败后盲目接受新指纹。
+
+## 4. 第一次进入浏览器管理台
+
+1. 服务启动后，在服务器本机打开绑定到回环地址的管理台，例如 `https://127.0.0.1:8443`。首次本机打开会自动创建管理员并进入首页，不需要初始化命令。
+2. 点首页「打开登录与安全」，再点「查看初始密钥」。第一次会生成随机管理员登录密钥；请在首次会话的 15 分钟内把登录密钥保存到可信位置。默认只用管理员登录密钥；启用二步验证后，才需验证器里的 6 位动态码。
+3. 熟悉后可在「登录与安全」更换登录密钥。此操作仍须验证当前密钥，并使旧会话失效。
+
+管理员登录密钥只用来进管理台；设备接入码只用来给 CLI 第一次申请连接。远程访问或已有管理员不会重新触发首次开启。需要预先创建管理员时，可以在服务器本机使用 `hufud admin init --username admin`；该命令要求输入密码，默认不显示验证器设置码。只有显式传入 `--require-totp` 才从首次登录开始要求动态码。
+
+**服务端和 CLI 分工**：管理员在服务端管理台连接平台、审批设备并授予权限，平台密钥保存在服务端。使用者在自己的电脑上运行虎符 CLI 完成配对，再用 Git 等原工具执行真正的工作。只给某个仓库的读取权限，就能克隆、拉取该仓库，但不能推送；写入要有单独授权。
+
+**更换密钥或设置二步验证**：都在「系统设置 → 登录与安全」。确认身份后才生效，并让旧会话退出。升级不会关闭已启用的二步验证。详见[控制台说明](admin-console.md#管理员认证轮换)。
+
+只有在连数据库和 KEK 都无法使用时，才需要删除数据目录下的数据库并重新执行 `hufud admin init`（`admin init` 会同时重建 TOTP 种子，且拒绝覆盖已存在的账号）。
+
+## 5. 接入设备
+
+一条命令完成固定指纹与申请绑定。**接入码**由服务端控制台概览页显示，或由本机管理员抄录；它是带外信任根，不经网络传输。
+
+```powershell
+$clientDir = Join-Path $env:LOCALAPPDATA 'HufuClient'
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir connect HU1-044K2-CHQ5R-...
+```
+
+如果需要分开执行，等价的旧命令仍然可用：
+
+```powershell
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir trust add --server 127.0.0.1:9443 --pin 'sha256:<tunnel-spki-hex>'
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 bind
+```
+
+客户端通过 OS keyring 保存 Ed25519 身份；安全存储不可用时会明确失败，不会静默写明文私钥。`bind` 返回 8 位短码及 pending 状态，默认 300 秒内有效。记录短码，通过可信渠道交给服务端管理员。
+
+## 6. 本机审批与资源授权
+
+在服务端的第二个终端重新设置与运行中服务相同的环境，审批客户端显示的实际短码：
+
+```powershell
+$env:HUFU_DATA_DIR = Join-Path $env:LOCALAPPDATA 'HufuServer'
+$env:HUFU_KEK_FILE = Join-Path $env:HUFU_DATA_DIR 'kek-v1.bin'
+.\bin\windows-amd64\hufud.exe admin device list
+.\bin\windows-amd64\hufud.exe admin device approve <8-digit-code>
+# 拒绝请求时使用：.\bin\windows-amd64\hufud.exe admin device reject <8-digit-code>
+```
+
+尖括号代表需替换的值，不要原样执行。短码过期后由客户端重新 `bind`。审批只把设备变为 active，**不会创建任何资源策略**。
+
+打开 `https://127.0.0.1:8443`，核对 Admin 证书/SPKI 后，使用刚设置的管理员登录密钥；如果已开启二步验证，再输入动态码。在控制台创建已支持的 Provider，并为设备显式授予资源与操作；没有策略时一律拒绝。步骤见 [控制台说明](admin-console.md)。
+
+客户端可检查连接：
+
+```powershell
+.\bin\windows-amd64\hufu.exe --data-dir $clientDir --server 127.0.0.1:9443 status --connect --json
+```
+
+请检查 JSON 中的 `connection`，不要仅依赖退出码。连接成功也不代表拥有仓库或包权限。随后按 [CLI 说明](cli.md) 运行受控 npm/Git 工作流；更多安全要求见 [安全说明](security.md)。

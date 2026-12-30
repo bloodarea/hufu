@@ -1,0 +1,13 @@
+[
+  {"click":"[data-view=\"settings\"]"},
+  {"assertText":{"selector":"#kekSource","contains":"本机受限文件"}},
+  {"assertText":{"selector":"#kekVersion","contains":"当前版本 1"}},
+  {"click":"#rotateKek"},
+  {"assertText":{"selector":"#modalTitle","contains":"轮换数据库加密密钥"}},
+  {"eval":"(async () => { const {api} = await import('/assets/api.js'); await api.csrf(); const {password} = await api.request('/auth/password/reveal', {method:'POST', body:{}}); document.querySelector('#modalForm input[name=admin_password]').value = password; return Boolean(password); })()"},
+  {"click":"#modalSubmit"},
+  {"assertText":{"selector":"#kekRotationStatus","contains":"密钥已轮换到版本 2","timeout":30000}},
+  {"assertText":{"selector":"#apiStatus","contains":"已连接","timeout":15000}},
+  {"assertText":{"selector":"#kekVersion","contains":"当前版本 2"}},
+  {"assert":{"selector":"#loginScreen","visible":false}}
+]

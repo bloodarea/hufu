@@ -1,0 +1,10 @@
+// Synthetic gate fixture; no credentials. Keep the .txt suffix in the repository.
+package proxy
+
+import "io"
+
+// Comments mentioning io.ReadAll and bytes.Buffer must not trigger the gate.
+func Relay(dst io.Writer, src io.Reader) error {
+	_, err := io.CopyBuffer(dst, src, make([]byte, 32*1024))
+	return err
+}

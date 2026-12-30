@@ -1,0 +1,37 @@
+// Deliberately unsafe syntax only; caller supplies zero-value fixture fields.
+package fixture
+
+import (
+	"fmt"
+	standard "log"
+	"log/slog"
+	"net/http"
+)
+
+type credentials struct {
+	Token         string
+	Secret        string
+	Password      string
+	PAT           string
+	PrivateKey    string
+	Authorization string
+}
+
+type auditSink struct{}
+
+func (auditSink) Record(value string) {}
+
+func Leak(c credentials, audit auditSink, h http.Header) {
+	standard.Print(c.Token)
+	slog.Info("unsafe", "value", c.Secret)
+	fmt.Printf("%s", c.Password)
+	standard.Println(c.PAT)
+	slog.Warn("unsafe", "value", c.PrivateKey)
+	fmt.Println(c.Authorization)
+	standard.Printf(
+		"%s",
+		c.Token,
+	)
+	audit.Record(c.Secret)
+	standard.Print(h.Get("Authorization"))
+}

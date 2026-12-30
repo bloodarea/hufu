@@ -1,0 +1,62 @@
+
+COMMAND: go get modernc.org/sqlite@latest
+go: added github.com/dustin/go-humanize v1.1.0
+go: added github.com/google/uuid v1.6.0
+go: added github.com/mattn/go-isatty v0.0.24
+go: added github.com/ncruces/go-strftime v1.1.0
+go: added github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+go: added golang.org/x/sys v0.49.0
+go: added modernc.org/libc v1.80.1
+go: added modernc.org/mathutil v1.7.1
+go: added modernc.org/memory v1.12.1
+go: added modernc.org/sqlite v1.63.0
+EXIT: 0
+
+COMMAND: go get github.com/hashicorp/yamux@latest
+go: downloading github.com/hashicorp/yamux v0.1.2
+go: added github.com/hashicorp/yamux v0.1.2
+EXIT: 0
+
+COMMAND: go get github.com/spf13/cobra@latest
+go: added github.com/inconshreveable/mousetrap v1.1.0
+go: added github.com/spf13/cobra v1.10.2
+go: added github.com/spf13/pflag v1.0.9
+EXIT: 0
+
+COMMAND: go get github.com/wailsapp/wails/v3@latest
+go: downloading github.com/wailsapp/wails v1.16.9
+go: downloading github.com/wailsapp/wails/v3 v3.1.0
+go: upgraded github.com/spf13/pflag v1.0.9 => v1.0.10
+go: added github.com/wailsapp/wails/v3 v3.1.0
+EXIT: 0
+
+COMMAND: go get github.com/zalando/go-keyring@latest
+go: downloading github.com/zalando/go-keyring v0.2.8
+go: downloading github.com/danieljoos/wincred v1.2.3
+go: downloading github.com/godbus/dbus/v5 v5.2.2
+go: upgraded github.com/zalando/go-keyring v0.2.6 => v0.2.8
+EXIT: 0
+
+COMMAND: go get golang.org/x/crypto@latest
+go: upgraded golang.org/x/crypto v0.57.0 => v0.59.0
+go: upgraded golang.org/x/sys v0.49.0 => v0.50.0
+EXIT: 0
+
+COMMAND: go get github.com/pquerna/otp@latest
+go: downloading github.com/pquerna/otp v1.5.0
+go: downloading github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc
+go: added github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc
+go: added github.com/pquerna/otp v1.5.0
+EXIT: 0
+
+COMMAND: go get github.com/go-webauthn/webauthn@latest
+go: downloading github.com/go-webauthn/webauthn v0.18.2
+go: added github.com/go-webauthn/webauthn v0.18.2
+EXIT: 0
+
+COMMAND: go get github.com/golang-jwt/jwt/v5@latest
+go: downloading github.com/golang-jwt/jwt v3.2.2+incompatible
+EXIT: 0
+
+COMMAND: go get github.com/google/uuid@latest
+EXIT: 0

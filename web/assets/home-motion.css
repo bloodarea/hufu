@@ -1,0 +1,11 @@
+/* Contents of native <details> can remain painted for an exit transition.
+   Mask pairing material immediately; the remaining layout may fade normally. */
+#homeDetails:not([open]) .pairing-sensitive,
+#connectionDetails:not([open]) .pairing-sensitive,
+#view-overview[hidden] .pairing-sensitive,
+body:not([data-console-state="ready"]) #homeDetails .pairing-sensitive,
+#accessQrRow[hidden] img,
+#enrollApproval[hidden] {
+  visibility:hidden;
+  pointer-events:none;
+}

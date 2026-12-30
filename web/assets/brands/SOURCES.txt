@@ -1,0 +1,31 @@
+Third-party identity marks, used only to label the related integration options.
+Not Hufu's own branding and not a claim of any endorsement or partnership.
+Files are vendored so a private Hufu console never has to contact the vendor to draw a logo.
+The files are unmodified. Marks belong to their respective owners. Check applicable
+brand terms and any required permissions before redistributing a build.
+
+github.svg — GitHub Invertocat Black, official archive:
+https://brand.github.com/GitHub_Logos.zip
+https://brand.github.com/foundations/logo
+
+npm.svg — npm's official red wordmark:
+https://raw.githubusercontent.com/npm/logos/master/npm%20logo/npm-logo-red.svg
+https://docs.npmjs.com/policies/trademark/
+
+docker.svg — Docker's official Ether symbol:
+https://www.docker.com/app/uploads/brand/logo/docker-mark-ether.svg
+https://www.docker.com/company/newsroom/media-resources/
+
+gitlab.png — GitLab's first-party website Tanuki mark:
+https://about.gitlab.com/images/ico/favicon-192x192.png
+https://about.gitlab.com/press/press-kit/
+
+gitea.svg — Gitea's official source logo:
+https://raw.githubusercontent.com/go-gitea/gitea/main/assets/logo.svg
+https://docs.gitea.com/administration/customizing-gitea/
+
+gitee.ico — Gitee's first-party website favicon:
+https://gitee.com/favicon.ico
+
+pypi.svg — PyPI's first-party site logo:
+https://pypi.org/static/images/logo-small.0e0855d0.svg

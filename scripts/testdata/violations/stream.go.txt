@@ -1,0 +1,15 @@
+// Deliberately unsafe syntax only; no credential values are stored here.
+package proxy
+
+import (
+	"bytes"
+	stream "io"
+	legacy "io/ioutil"
+)
+
+func BufferAll(src stream.Reader) {
+	_, _ = stream.ReadAll(src)
+	_, _ = legacy.ReadAll(src)
+	var body bytes.Buffer
+	_ = body
+}
